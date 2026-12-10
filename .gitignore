@@ -4,3 +4,6 @@ CLAUDE.md
 *Plan*.md
 docs/planning/
 node_modules/
+
+# Real dflix pages saved for tests: dflix's content, kept local.
+fixtures/

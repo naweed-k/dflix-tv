@@ -2,6 +2,7 @@
   "name": "dflix-tv",
   "version": "0.0.4",
   "private": true,
+  "type": "module",
   "description": "Personal TV front end for dflix.live, loaded by TizenBrew. Currently the Phase 0 platform test.",
   "packageType": "mods",
   "appName": "DFLIX TV",
@@ -17,5 +18,9 @@
     "MediaRewind",
     "MediaTrackNext",
     "MediaTrackPrevious"
-  ]
+  ],
+  "scripts": {
+    "test": "node --test",
+    "live-check": "node scripts/live-check.js"
+  }
 }
