@@ -1,26 +1,21 @@
-/* Guards the rules in CLAUDE.md for everything under src/: it runs on Chromium 76, so only
- * ES2017 features, and the app must never call dflix's broken audio endpoint. A plain text
- * scan, so it can flag a false alarm inside a comment or string; reword it if so. */
+/* Guards the rules in CLAUDE.md for every file that runs on the TV: it runs on Chromium 76, so
+ * only ES2017 features, TizenBrew injects classic scripts (no import/export), and the app must
+ * never call dflix's broken audio endpoint. The scanner is in test/jsScan.js and is itself
+ * tested in test/jsScan.test.js. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { scan } from './jsScan.js';
 
-var SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
-
-var FORBIDDEN = [
-  [/\?\.(?!\d)/, 'optional chaining ?.'],
-  [/\?\?/, 'nullish coalescing ??'],
-  [/catch\s*\{/, 'catch without (e)'],
-  [/\.(flat|flatMap|matchAll|replaceAll|at)\(/, 'a method newer than ES2017'],
-  [/Object\.fromEntries|globalThis|randomUUID|structuredClone/, 'an API newer than Chromium 76'],
-  [/^\s*(static\s+)?#[A-Za-z_$]/m, 'a private class field'],
-  [/\/api\/audio/, 'dflix\'s broken audio endpoint']
-];
+var ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function jsFiles(dir) {
   var out = [];
+  if (!fs.existsSync(dir)) return out;
   fs.readdirSync(dir, { withFileTypes: true }).forEach(function (d) {
     var p = path.join(dir, d.name);
     if (d.isDirectory()) out = out.concat(jsFiles(p));
@@ -29,15 +24,38 @@ function jsFiles(dir) {
   return out;
 }
 
-jsFiles(SRC).forEach(function (file) {
-  test('ES2017 only: ' + path.relative(SRC, file), function () {
+/* Everything shipped to the TV, with how it is loaded:
+ * - src/: ES modules for now (Phase 2 bundles them into one classic script);
+ * - loader.js, phase0/, and package.json's appEntry: injected as classic scripts. */
+var pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+var shipped = {};
+jsFiles(path.join(ROOT, 'src')).forEach(function (f) { shipped[f] = 'module'; });
+[path.join(ROOT, pkg.main), path.join(ROOT, pkg.appEntry)]
+  .concat(jsFiles(path.join(ROOT, 'phase0')))
+  .forEach(function (f) { shipped[f] = 'classic'; });
+
+Object.keys(shipped).forEach(function (file) {
+  var kind = shipped[file];
+  var name = path.relative(ROOT, file).split(path.sep).join('/');
+
+  test('ES2017 only (' + kind + '): ' + name, function () {
     var code = fs.readFileSync(file, 'utf8');
-    FORBIDDEN.forEach(function (rule) {
-      var m = rule[0].exec(code);
-      if (m) {
-        var line = code.slice(0, m.index).split('\n').length;
-        assert.fail(rule[1] + ' at line ' + line + ': ' + code.split('\n')[line - 1].trim());
-      }
-    });
+    var problems = scan(code, kind);
+    if (problems.length) {
+      assert.fail(problems.map(function (p) {
+        return p.what + ' at line ' + p.line + ': ' + p.text;
+      }).join('\n'));
+    }
+  });
+
+  test('valid syntax (' + kind + '): ' + name, function () {
+    var code = fs.readFileSync(file, 'utf8');
+    if (kind === 'classic') {
+      // Compiles without running it.
+      assert.doesNotThrow(function () { new vm.Script(code, { filename: name }); });
+    } else {
+      var r = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    }
   });
 });

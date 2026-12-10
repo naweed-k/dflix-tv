@@ -21,6 +21,7 @@
   ],
   "scripts": {
     "test": "node --test",
+    "check": "node scripts/check.js",
     "live-check": "node scripts/live-check.js"
   }
 }

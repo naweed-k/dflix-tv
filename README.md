@@ -8,6 +8,12 @@ dflix.live is only reachable from its ISP's network, so this module does nothing
 
 Phase 0: a throwaway test panel (`phase0/panel.js`) that checks video formats, remote keys and phone messaging on the TV.
 
+## Checks
+
+- `npm run check`: every deterministic check, one PASS/FAIL line per phase. A skipped test (missing local fixture) counts as a failure; known gaps are listed as todo. Needs Node 22, no installs.
+- `npm test`: the same tests, plain Node test runner output.
+- `npm run live-check`: the data layer against the real dflix.live (home network only, read-only).
+
 ## Install
 
 1. Install TizenBrew on the TV.
