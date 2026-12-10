@@ -1,12 +1,13 @@
 {
   "name": "dflix-tv",
-  "version": "0.0.1",
+  "version": "0.0.4",
   "private": true,
   "description": "Personal TV front end for dflix.live, loaded by TizenBrew. Currently the Phase 0 platform test.",
   "packageType": "mods",
   "appName": "DFLIX TV",
   "websiteURL": "https://dflix.live/",
-  "main": "phase0/panel.js",
+  "main": "loader.js",
+  "appEntry": "phase0/panel.js",
   "keys": [
     "MediaPlayPause",
     "MediaPlay",

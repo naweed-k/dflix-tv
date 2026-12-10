@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 'phase0 v3';
+  var VERSION = 'phase0 v4';
 
   // TizenBrew injects into every execution context, iframes included.
   if (window.top !== window) return;
@@ -25,7 +25,7 @@
   // Listen test: untimed track-switch check, started 10 minutes in (dialogue).
   // A Galaxy Next Door: track 1 is English, track 2 Japanese (read from its header).
   var LISTEN = [
-    { id: 289359, question: 'A Galaxy Next Door: track 1 is English, track 2 Japanese. Does the language change when you switch?', tracks: true }
+    { id: 289359, question: 'A Galaxy Next Door should start in JAPANESE (track 2). LEFT/RIGHT restarts in the other language. Does the language follow the track?', tracks: true }
   ];
 
   var KEY_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop',
@@ -222,19 +222,47 @@
     setStatus('Playback tests done. Photograph this screen.');
   }
 
-  // Track switching during the listen test (LEFT/RIGHT while a question is open).
+  // Listen test. Switching audioTracks mid-play had no effect on the TV (v3),
+  // so this picks the track BEFORE playback starts: load the file, wait for
+  // its metadata, enable only the chosen track, seek, then play. LEFT/RIGHT
+  // restarts the file at the same moment on the other track.
   var listenTrack = -1;
+  var listenId = 0;
+  var restarting = false;
 
-  function selectTrack(index) {
-    var tracks = video.audioTracks;
-    if (!tracks || tracks.length < 2) return;
-    listenTrack = (index + tracks.length) % tracks.length;
-    for (var i = 0; i < tracks.length; i++) tracks[i].enabled = (i === listenTrack);
+  async function playOnTrack(id, index, at) {
+    var v = video;
+    v.pause();
+    v.src = '/api/stream/' + id;
+    var ev = await waitFor(v, ['loadedmetadata', 'error'], 30000);
+    if (ev !== 'loadedmetadata') {
+      log('Track restart failed: ' + ev + ' ' + errText(v));
+      return false;
+    }
+    var tracks = v.audioTracks;
+    var n = tracks ? tracks.length : 0;
+    listenTrack = n ? (index + n) % n : -1;
+    for (var i = 0; i < n; i++) tracks[i].enabled = (i === listenTrack);
+    if (at && isFinite(v.duration) && v.duration > at + 30) v.currentTime = at;
+    var p = v.play();
+    if (p && p.catch) p.catch(function (e) { log('play(): ' + e.name); });
+    log('Started on audio track ' + (listenTrack + 1) + ' of ' + n + ' at ' + Math.round(at || 0) + ' s');
     if (pending) {
-      pending.note = 'Now playing audio track ' + (listenTrack + 1) + ' of ' + tracks.length + '. LEFT/RIGHT to switch.';
+      pending.note = 'Now on audio track ' + (listenTrack + 1) + ' of ' + n +
+        ', chosen before playing. LEFT/RIGHT restarts on the other track.';
       renderPrompt();
     }
-    log('Audio track ' + (listenTrack + 1) + ' selected');
+    return true;
+  }
+
+  async function switchByRestart(delta) {
+    if (restarting || listenTrack < 0) return;
+    restarting = true;
+    try {
+      await playOnTrack(listenId, listenTrack + delta, video.currentTime);
+    } finally {
+      restarting = false;
+    }
   }
 
   async function runListen() {
@@ -245,27 +273,16 @@
       var r = R.files[item.id] || {};
       R.files[item.id] = r;
       setStatus('Loading ' + item.question);
-      var v = video;
-      v.src = '/api/stream/' + item.id;
-      var first = waitFor(v, ['canplay', 'error'], 30000);
-      var p = v.play();
-      if (p && p.catch) p.catch(function (e) { log('play(): ' + e.name); });
-      if (await first !== 'canplay') {
-        log('Listen test: file ' + item.id + ' did not load ' + errText(v));
-        stopVideo();
-        continue;
-      }
-      if (isFinite(v.duration) && v.duration > 900) {
-        v.currentTime = 600;
-        await waitFor(v, ['seeked', 'error'], 25000);
-      }
-      listenTrack = -1;
+      listenId = item.id;
       var answer = ask(item.question, 0);
-      if (item.tracks) selectTrack(0);
+      // Start on track 2 (Japanese) so the very first sound answers the question.
+      if (!(await playOnTrack(item.id, 1, 600))) {
+        pending.finish('failed to load');
+      }
       var a = await answer;
-      if (item.tracks) r.trackSwitch = a + ' (listen)';
-      else r.sound = a + ' (listen)';
+      r.trackSwitch = a + ' (before play)';
       listenTrack = -1;
+      listenId = 0;
       stopVideo();
       save();
       render();
@@ -413,8 +430,8 @@
     if (pending) {
       if (code === 38) pending.finish('yes');
       else if (code === 40) pending.finish('no');
-      else if (listenTrack >= 0 && code === 37) selectTrack(listenTrack - 1);
-      else if (listenTrack >= 0 && code === 39) selectTrack(listenTrack + 1);
+      else if (listenTrack >= 0 && code === 37) switchByRestart(-1);
+      else if (listenTrack >= 0 && code === 39) switchByRestart(1);
       return;
     }
     if (code === 38) { menuIndex = (menuIndex + MENU.length - 1) % MENU.length; renderMenu(); }
@@ -537,7 +554,7 @@
     var env = document.getElementById('p0-env');
     if (env) {
       var chrome = (navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || 'unknown';
-      env.innerHTML = esc(VERSION) + ' &middot; page ' + esc(location.pathname) + ' &middot; Chromium ' + esc(chrome) +
+      env.innerHTML = esc(VERSION) + ' &middot; build ' + esc(window.__dflixBuild || 'no loader') + ' &middot; page ' + esc(location.pathname) + ' &middot; Chromium ' + esc(chrome) +
         ' &middot; ' + window.innerWidth + 'x' + window.innerHeight + ' &middot; ' + stamp();
     }
 
