@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 'phase0 v1';
+  var VERSION = 'phase0 v2';
 
   // TizenBrew injects into every execution context, iframes included.
   if (window.top !== window) return;
@@ -20,6 +20,13 @@
     { id: 362517, title: 'Adbhut', kind: 'MKV H.264 + E-AC3' },
     { id: 289359, title: 'A Galaxy Next Door', kind: 'MKV HEVC + 2x AAC' },
     { id: 351432, title: 'A Little Princess', kind: 'MKV H.264 + FLAC (expect silence)' }
+  ];
+
+  // Listen test: untimed checks that need ears, started 10 minutes in (dialogue).
+  var LISTEN = [
+    { id: 362517, question: 'Adbhut (E-AC3): is there sound?' },
+    { id: 87979, question: '15 August: LEFT/RIGHT switches the audio track. Does the language change?', tracks: true },
+    { id: 351432, question: 'A Little Princess (FLAC): is there sound?' }
   ];
 
   var KEY_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop',
@@ -216,6 +223,58 @@
     setStatus('Playback tests done. Photograph this screen.');
   }
 
+  // Track switching during the listen test (LEFT/RIGHT while a question is open).
+  var listenTrack = -1;
+
+  function selectTrack(index) {
+    var tracks = video.audioTracks;
+    if (!tracks || tracks.length < 2) return;
+    listenTrack = (index + tracks.length) % tracks.length;
+    for (var i = 0; i < tracks.length; i++) tracks[i].enabled = (i === listenTrack);
+    if (pending) {
+      pending.note = 'Now playing audio track ' + (listenTrack + 1) + ' of ' + tracks.length + '. LEFT/RIGHT to switch.';
+      renderPrompt();
+    }
+    log('Audio track ' + (listenTrack + 1) + ' selected');
+  }
+
+  async function runListen() {
+    if (busy) return;
+    busy = true;
+    for (var n = 0; n < LISTEN.length; n++) {
+      var item = LISTEN[n];
+      var r = R.files[item.id] || {};
+      R.files[item.id] = r;
+      setStatus('Loading ' + item.question);
+      var v = video;
+      v.src = '/api/stream/' + item.id;
+      var first = waitFor(v, ['canplay', 'error'], 30000);
+      var p = v.play();
+      if (p && p.catch) p.catch(function (e) { log('play(): ' + e.name); });
+      if (await first !== 'canplay') {
+        log('Listen test: file ' + item.id + ' did not load ' + errText(v));
+        stopVideo();
+        continue;
+      }
+      if (isFinite(v.duration) && v.duration > 900) {
+        v.currentTime = 600;
+        await waitFor(v, ['seeked', 'error'], 25000);
+      }
+      listenTrack = -1;
+      var answer = ask(item.question, 0);
+      if (item.tracks) selectTrack(0);
+      var a = await answer;
+      if (item.tracks) r.trackSwitch = a + ' (listen)';
+      else r.sound = a + ' (listen)';
+      listenTrack = -1;
+      stopVideo();
+      save();
+      render();
+    }
+    busy = false;
+    setStatus('Listen test done. Photograph this screen.');
+  }
+
   async function runScreensaver() {
     if (busy) return;
     busy = true;
@@ -336,6 +395,7 @@
 
   var MENU = [
     { label: function () { return 'Run the 6 playback tests'; }, run: runAll },
+    { label: function () { return 'Listen test (E-AC3, AC3 tracks, FLAC), no time limit'; }, run: runListen },
     { label: function () { return 'Start the 20-minute screensaver test'; }, run: runScreensaver },
     { label: function () { return onPlainAddress() ? 'Reload on the dflix home page' : 'Reload on a plain dflix address (/robots.txt)'; }, run: switchAddress },
     { label: function () { return 'Clear all saved results'; }, run: clearAll }
@@ -354,6 +414,8 @@
     if (pending) {
       if (code === 38) pending.finish('yes');
       else if (code === 40) pending.finish('no');
+      else if (listenTrack >= 0 && code === 37) selectTrack(listenTrack - 1);
+      else if (listenTrack >= 0 && code === 39) selectTrack(listenTrack + 1);
       return;
     }
     if (code === 38) { menuIndex = (menuIndex + MENU.length - 1) % MENU.length; renderMenu(); }
@@ -430,7 +492,7 @@
     if (!el) return;
     if (pending) {
       el.className = 'box q';
-      el.innerHTML = esc(pending.text) + '<br>UP = yes &nbsp; DOWN = no';
+      el.innerHTML = esc(pending.text) + (pending.note ? '<br>' + esc(pending.note) : '') + '<br>UP = yes &nbsp; DOWN = no';
     } else {
       el.className = 'box';
       el.innerHTML = esc(statusText);
