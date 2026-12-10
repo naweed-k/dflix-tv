@@ -66,7 +66,10 @@ test('title() and watch() fetch and parse the pages',
       '/watch/14349?e=134877': { body: fixture('watch-14349-e134877-season-finale.html') }
     });
     var c = createDflixClient({ fetch: f });
-    assert.equal((await c.title(14349)).seasons.length, 5);
+    var t = await c.title(14349);
+    assert.equal(t.seasons.length, 5);
+    assert.equal(t.rails[0].label, 'More like this');
+    assert.equal(t.rails[0].titles.length, 30);
     assert.equal((await c.watch(14349, 134877)).nextEpisode.fileId, 134878);
   });
 

@@ -15,7 +15,8 @@ var GROUPS = [
   { name: 'Repo rules (public repo, TizenBrew manifest)', files: ['test/repo.test.js'] },
   { name: 'Runs on the TV (ES2017, classic scripts)', files: ['test/jsScan.test.js', 'test/es2017.test.js'] },
   { name: 'Phase 0: platform (pinned loader)', files: ['test/loader.test.js'] },
-  { name: 'Phase 1: data layer (client, page parser)', files: ['test/client.test.js', 'test/pageParser.test.js'] }
+  { name: 'Phase 1: data layer (client, page parser)', files: ['test/client.test.js', 'test/pageParser.test.js'] },
+  { name: 'Phase 2: navigation (bundle, focus, screens)', files: ['test/build.test.js', 'test/focus.test.js', 'test/screens.test.js'] }
 ];
 
 // Test files not in a group still run, under "Other", so nothing is silently left out.

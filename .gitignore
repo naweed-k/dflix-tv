@@ -7,3 +7,6 @@ node_modules/
 
 # Real dflix pages saved for tests: dflix's content, kept local.
 fixtures/
+
+# Local Claude Code settings.
+.claude/

@@ -45,9 +45,7 @@ test('websiteURL is on https://dflix.live', function () {
   assert.match(pkg.websiteURL, /^https:\/\/dflix\.live\//);
 });
 
-test('websiteURL is /robots.txt, so dflix\'s own app does not run underneath', {
-  todo: 'decided 2026-12-11; needs the module re-added on the TV, pinned to the commit that changes it'
-}, function () {
+test('websiteURL is /robots.txt, so dflix\'s own app does not run underneath', function () {
   assert.equal(pkg.websiteURL, 'https://dflix.live/robots.txt');
 });
 

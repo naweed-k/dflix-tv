@@ -189,9 +189,13 @@ export function createDflixClient(options) {
       return parseRails(await request('/', null, 'text'));
     },
 
-    // /title/{id}: details, files and seasons. See parseTitlePage.
+    /* /title/{id}: details, files and seasons (see parseTitlePage), plus the page's rows
+     * ("More like this") as rails, from the same download. */
     title: async function (titleId) {
-      return parseTitlePage(await request('/title/' + titleId, null, 'text'));
+      var html = await request('/title/' + titleId, null, 'text');
+      var t = parseTitlePage(html);
+      t.rails = parseRails(html);
+      return t;
     },
 
     /* /watch/{titleId}?e={fileId}: player data for one file (fileId optional: dflix then

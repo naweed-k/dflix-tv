@@ -1,14 +1,14 @@
 {
   "name": "dflix-tv",
-  "version": "0.0.4",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Personal TV front end for dflix.live, loaded by TizenBrew. Currently the Phase 0 platform test.",
+  "description": "Personal TV front end for dflix.live, loaded by TizenBrew. Home, Title and Search screens with arrow-key navigation.",
   "packageType": "mods",
   "appName": "DFLIX TV",
-  "websiteURL": "https://dflix.live/",
+  "websiteURL": "https://dflix.live/robots.txt",
   "main": "loader.js",
-  "appEntry": "phase0/panel.js",
+  "appEntry": "dist/app.js",
   "keys": [
     "MediaPlayPause",
     "MediaPlay",
@@ -20,8 +20,10 @@
     "MediaTrackPrevious"
   ],
   "scripts": {
+    "build": "node scripts/build.js",
     "test": "node --test",
     "check": "node scripts/check.js",
+    "serve": "node scripts/serve.js",
     "live-check": "node scripts/live-check.js"
   }
 }

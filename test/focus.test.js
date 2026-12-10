@@ -1,0 +1,79 @@
+/* The focus engine's choice of where an arrow key goes (pickNext), on made-up layouts. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pickNext } from '../src/ui/focus.js';
+
+function r(left, top, w, hgt) {
+  return { left: left, top: top, right: left + w, bottom: top + hgt };
+}
+
+/* A home-like layout: a top bar with two buttons, then rows of 100x150 cards 20 apart.
+ * Row 1 starts at x=60, row 2 is scrolled so its cards start at x=10. */
+var bar = [{ rect: r(60, 10, 120, 40), group: 'bar' }, { rect: r(200, 10, 80, 40), group: 'bar' }];
+function row(y, x0, n, group) {
+  var out = [];
+  for (var i = 0; i < n; i++) out.push({ rect: r(x0 + i * 120, y, 100, 150), group: group });
+  return out;
+}
+var row1 = row(100, 60, 8, 'row1');
+var row2 = row(300, 10, 8, 'row2');
+var all = bar.concat(row1, row2);
+
+function from(item, trap) {
+  return { rect: item.rect, group: item.group, trap: trap || null };
+}
+function go(item, dir, trap) {
+  var cands = all.filter(function (c) { return c !== item; });
+  var i = pickNext(from(item, trap), cands, dir);
+  return i < 0 ? null : cands[i];
+}
+
+test('right and left move along a row', function () {
+  assert.equal(go(row1[2], 'right', 'x'), row1[3]);
+  assert.equal(go(row1[2], 'left', 'x'), row1[1]);
+});
+
+test('the end of a trapped row is the end, not a jump to the next row', function () {
+  assert.equal(go(row1[7], 'right', 'x'), null);
+  assert.equal(go(row1[0], 'left', 'x'), null);
+});
+
+test('down goes to the card below that lines up best', function () {
+  // row1[2] spans 300..400; row2[2] spans 250..350 and row2[3] 370..470: [2] overlaps more.
+  assert.equal(go(row1[2], 'down', 'x'), row2[2]);
+  assert.equal(go(row2[2], 'up', 'x'), row1[2]);
+});
+
+test('down never skips a row', function () {
+  assert.ok(row2.indexOf(go(row1[5], 'down', 'x')) >= 0);
+});
+
+test('up from the first row reaches the top bar; up from the bar finds nothing', function () {
+  assert.equal(go(row1[0], 'up', 'x'), bar[0]);
+  assert.equal(go(row1[1], 'up', 'x'), bar[1]);
+  assert.equal(go(bar[0], 'up'), null);
+});
+
+test('down from the top bar goes into the first row', function () {
+  assert.ok(row1.indexOf(go(bar[0], 'down')) >= 0);
+});
+
+test('a grid: keyboard keys move by one in each direction', function () {
+  var keys = [];
+  for (var y = 0; y < 3; y++) for (var x = 0; x < 3; x++) keys.push({ rect: r(x * 50, y * 50, 45, 45), group: 'keys' });
+  function k(item, dir) {
+    var c = keys.filter(function (o) { return o !== item; });
+    var i = pickNext(from(item), c, dir);
+    return i < 0 ? null : keys.indexOf(c[i]);
+  }
+  assert.equal(k(keys[4], 'up'), 1);
+  assert.equal(k(keys[4], 'down'), 7);
+  assert.equal(k(keys[4], 'left'), 3);
+  assert.equal(k(keys[4], 'right'), 5);
+  assert.equal(k(keys[0], 'left'), null);
+  assert.equal(k(keys[8], 'down'), null);
+});
+
+test('no candidates gives -1', function () {
+  assert.equal(pickNext(from(row1[0]), [], 'down'), -1);
+});
