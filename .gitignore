@@ -1,0 +1,6 @@
+# Planning and decision docs stay local: this repo is public.
+CLAUDE.md
+*plan*.md
+*Plan*.md
+docs/planning/
+node_modules/
