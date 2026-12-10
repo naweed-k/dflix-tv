@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 'phase0 v2';
+  var VERSION = 'phase0 v3';
 
   // TizenBrew injects into every execution context, iframes included.
   if (window.top !== window) return;
@@ -22,11 +22,10 @@
     { id: 351432, title: 'A Little Princess', kind: 'MKV H.264 + FLAC (expect silence)' }
   ];
 
-  // Listen test: untimed checks that need ears, started 10 minutes in (dialogue).
+  // Listen test: untimed track-switch check, started 10 minutes in (dialogue).
+  // A Galaxy Next Door: track 1 is English, track 2 Japanese (read from its header).
   var LISTEN = [
-    { id: 362517, question: 'Adbhut (E-AC3): is there sound?' },
-    { id: 87979, question: '15 August: LEFT/RIGHT switches the audio track. Does the language change?', tracks: true },
-    { id: 351432, question: 'A Little Princess (FLAC): is there sound?' }
+    { id: 289359, question: 'A Galaxy Next Door: track 1 is English, track 2 Japanese. Does the language change when you switch?', tracks: true }
   ];
 
   var KEY_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop',
@@ -395,7 +394,7 @@
 
   var MENU = [
     { label: function () { return 'Run the 6 playback tests'; }, run: runAll },
-    { label: function () { return 'Listen test (E-AC3, AC3 tracks, FLAC), no time limit'; }, run: runListen },
+    { label: function () { return 'Listen test: switch English / Japanese, no time limit'; }, run: runListen },
     { label: function () { return 'Start the 20-minute screensaver test'; }, run: runScreensaver },
     { label: function () { return onPlainAddress() ? 'Reload on the dflix home page' : 'Reload on a plain dflix address (/robots.txt)'; }, run: switchAddress },
     { label: function () { return 'Clear all saved results'; }, run: clearAll }
