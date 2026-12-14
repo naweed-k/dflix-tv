@@ -6,14 +6,28 @@ import { h, clear, lazyImg, loadImages } from '../ui/dom.js';
 import { posterCard, cardRow, runtimeText } from '../ui/cards.js';
 import { log } from '../ui/log.js';
 
+/* dflix keeps specials as season 0. Shown last, as "Specials", so a show opens on its first
+ * real season (the parser keeps dflix's numeric order). */
+export function orderSeasons(seasons) {
+  var real = [];
+  var specials = [];
+  (seasons || []).forEach(function (s) { (s.season === 0 ? specials : real).push(s); });
+  return real.concat(specials);
+}
+
+export function seasonLabel(n) {
+  return n === 0 ? 'Specials' : 'Season ' + n;
+}
+
 // The bits of the meta line, in order: year, rating, certification, length, genres.
 export function titleMeta(t) {
   var out = [];
   if (t.year) out.push(String(t.year));
   if (typeof t.rating === 'number' && t.rating > 0) out.push('★ ' + t.rating.toFixed(1));
   if (t.certification) out.push(t.certification);
+  var count = (t.seasons || []).filter(function (s) { return s.season !== 0; }).length;
   if (t.kind === 'tv' && t.seasons && t.seasons.length) {
-    out.push(t.seasons.length + (t.seasons.length === 1 ? ' season' : ' seasons'));
+    if (count) out.push(count + (count === 1 ? ' season' : ' seasons'));
   } else if (t.runtime) {
     out.push(runtimeText(t.runtime));
   }
@@ -21,9 +35,11 @@ export function titleMeta(t) {
   return out;
 }
 
-// What Play starts: a show's first episode, or a movie's file. null when there are no files.
+/* What Play starts: a show's first episode (of the first real season; a special only when
+ * there is nothing else), or a movie's file. null when there are no files. */
 export function defaultFile(t) {
-  if (t.seasons && t.seasons.length && t.seasons[0].episodes.length) return t.seasons[0].episodes[0];
+  var seasons = orderSeasons(t.seasons);
+  if (seasons.length && seasons[0].episodes.length) return seasons[0].episodes[0];
   return t.files && t.files.length ? t.files[0] : null;
 }
 
@@ -97,15 +113,16 @@ export function titleScreen(ctx, summary) {
       season.episodes.forEach(function (f) { episodesRow.appendChild(episodeCard(f)); });
       loadImages(episodesRow);
     }
-    data.seasons.forEach(function (s) {
+    var seasons = orderSeasons(data.seasons);
+    seasons.forEach(function (s) {
       var chip = h('div.chip', {
-        text: 'Season ' + s.season,
+        text: seasonLabel(s.season),
         focusable: true,
         focus: function () { show(s, chip); }
       });
       chips.push(chip);
     });
-    if (chips.length) show(data.seasons[0], chips[0]);
+    if (chips.length) show(seasons[0], chips[0]);
     return h('div.seasons', null, [
       h('div.chips', { data: { group: 'seasons', trap: 'x', scroll: 'x' } }, chips),
       h('section.row', null, episodesRow)

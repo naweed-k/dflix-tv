@@ -24,12 +24,18 @@ function gap(a1, a2, b1, b2) {
 /* from: {rect, group, trap}; cands: [{rect, group}]; dir: 'up'|'down'|'left'|'right'.
  * rect is {left, top, right, bottom}. Returns the index of the best candidate, or -1.
  * Score: distance along the direction, plus three times the sideways gap (so items in line
- * win), plus a little of the sideways centre offset (to break ties). */
+ * win), plus a little of the sideways centre offset (to break ties).
+ * Left/right first look only at items on the same line (overlapping vertically), however
+ * far: Left from Log reaches Search across the screen instead of dropping into the row
+ * below. Only when nothing is on the line does it take the best item elsewhere. Up/down
+ * don't do this, so they never skip a row. */
 export function pickNext(from, cands, dir) {
   var f = from.rect;
   var horizontal = dir === 'left' || dir === 'right';
   var best = -1;
   var bestScore = Infinity;
+  var bestInLine = -1;
+  var bestInLineScore = Infinity;
   for (var i = 0; i < cands.length; i++) {
     var c = cands[i].rect;
     if (horizontal && from.trap === 'x' && cands[i].group !== from.group) continue;
@@ -48,8 +54,9 @@ export function pickNext(from, cands, dir) {
     }
     var score = Math.max(0, along) + side * 3 + offset * 0.05;
     if (score < bestScore) { bestScore = score; best = i; }
+    if (horizontal && side === 0 && score < bestInLineScore) { bestInLineScore = score; bestInLine = i; }
   }
-  return best;
+  return bestInLine >= 0 ? bestInLine : best;
 }
 
 function closestAttr(el, attr, stop) {

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { editQuery, KEYS } from '../src/screens/search.js';
 import { continueItems } from '../src/screens/home.js';
-import { titleMeta, defaultFile, episodeCode } from '../src/screens/title.js';
+import { titleMeta, defaultFile, episodeCode, orderSeasons, seasonLabel } from '../src/screens/title.js';
 import { runtimeText } from '../src/ui/cards.js';
 import { keyAction } from '../src/ui/keys.js';
 import { parseTitlePage } from '../src/dflix/pageParser.js';
@@ -50,6 +50,33 @@ test('title meta line, movie', needs('title-2198-interstellar.html'), function (
   assert.ok(meta.indexOf('2h 49m') >= 0);
   assert.equal(defaultFile(t).id, 2202);
   assert.equal(episodeCode(defaultFile(t)), '');
+});
+
+/* Like Bleach and One Piece on dflix (2026-12-15): specials are season 0, and dflix's
+ * numbering of them doesn't start at 1. */
+function ep(season, episode) { return { id: season * 100 + episode, season: season, episode: episode }; }
+var withSpecials = {
+  kind: 'tv',
+  seasons: [
+    { season: 0, episodes: [ep(0, 8), ep(0, 9)] },
+    { season: 1, episodes: [ep(1, 1), ep(1, 2)] },
+    { season: 2, episodes: [ep(2, 1)] }
+  ]
+};
+withSpecials.files = [].concat.apply([], withSpecials.seasons.map(function (s) { return s.episodes; }));
+
+test('specials (season 0) come last and Play starts at S1 E1', function () {
+  assert.deepEqual(orderSeasons(withSpecials.seasons).map(function (s) { return s.season; }), [1, 2, 0]);
+  assert.equal(episodeCode(defaultFile(withSpecials)), 'S1 E1');
+  assert.equal(seasonLabel(0), 'Specials');
+  assert.equal(seasonLabel(3), 'Season 3');
+  assert.deepEqual(titleMeta(withSpecials), ['2 seasons'], 'specials are not counted as a season');
+});
+
+test('a show with only specials plays its first special', function () {
+  var t = { kind: 'tv', seasons: [withSpecials.seasons[0]], files: withSpecials.seasons[0].episodes };
+  assert.equal(episodeCode(defaultFile(t)), 'S0 E8');
+  assert.deepEqual(titleMeta(t), []);
 });
 
 test('a title without files has nothing to play', function () {

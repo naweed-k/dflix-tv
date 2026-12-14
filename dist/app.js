@@ -783,12 +783,18 @@ function gap(a1, a2, b1, b2) {
 /* from: {rect, group, trap}; cands: [{rect, group}]; dir: 'up'|'down'|'left'|'right'.
  * rect is {left, top, right, bottom}. Returns the index of the best candidate, or -1.
  * Score: distance along the direction, plus three times the sideways gap (so items in line
- * win), plus a little of the sideways centre offset (to break ties). */
+ * win), plus a little of the sideways centre offset (to break ties).
+ * Left/right first look only at items on the same line (overlapping vertically), however
+ * far: Left from Log reaches Search across the screen instead of dropping into the row
+ * below. Only when nothing is on the line does it take the best item elsewhere. Up/down
+ * don't do this, so they never skip a row. */
 function pickNext(from, cands, dir) {
   var f = from.rect;
   var horizontal = dir === 'left' || dir === 'right';
   var best = -1;
   var bestScore = Infinity;
+  var bestInLine = -1;
+  var bestInLineScore = Infinity;
   for (var i = 0; i < cands.length; i++) {
     var c = cands[i].rect;
     if (horizontal && from.trap === 'x' && cands[i].group !== from.group) continue;
@@ -807,8 +813,9 @@ function pickNext(from, cands, dir) {
     }
     var score = Math.max(0, along) + side * 3 + offset * 0.05;
     if (score < bestScore) { bestScore = score; best = i; }
+    if (horizontal && side === 0 && score < bestInLineScore) { bestInLineScore = score; bestInLine = i; }
   }
-  return best;
+  return bestInLine >= 0 ? bestInLine : best;
 }
 
 function closestAttr(el, attr, stop) {
@@ -1181,14 +1188,28 @@ var h = __modules["src/ui/dom.js"].h; var clear = __modules["src/ui/dom.js"].cle
 var posterCard = __modules["src/ui/cards.js"].posterCard; var cardRow = __modules["src/ui/cards.js"].cardRow; var runtimeText = __modules["src/ui/cards.js"].runtimeText;
 var log = __modules["src/ui/log.js"].log;
 
+/* dflix keeps specials as season 0. Shown last, as "Specials", so a show opens on its first
+ * real season (the parser keeps dflix's numeric order). */
+function orderSeasons(seasons) {
+  var real = [];
+  var specials = [];
+  (seasons || []).forEach(function (s) { (s.season === 0 ? specials : real).push(s); });
+  return real.concat(specials);
+}
+
+function seasonLabel(n) {
+  return n === 0 ? 'Specials' : 'Season ' + n;
+}
+
 // The bits of the meta line, in order: year, rating, certification, length, genres.
 function titleMeta(t) {
   var out = [];
   if (t.year) out.push(String(t.year));
   if (typeof t.rating === 'number' && t.rating > 0) out.push('★ ' + t.rating.toFixed(1));
   if (t.certification) out.push(t.certification);
+  var count = (t.seasons || []).filter(function (s) { return s.season !== 0; }).length;
   if (t.kind === 'tv' && t.seasons && t.seasons.length) {
-    out.push(t.seasons.length + (t.seasons.length === 1 ? ' season' : ' seasons'));
+    if (count) out.push(count + (count === 1 ? ' season' : ' seasons'));
   } else if (t.runtime) {
     out.push(runtimeText(t.runtime));
   }
@@ -1196,9 +1217,11 @@ function titleMeta(t) {
   return out;
 }
 
-// What Play starts: a show's first episode, or a movie's file. null when there are no files.
+/* What Play starts: a show's first episode (of the first real season; a special only when
+ * there is nothing else), or a movie's file. null when there are no files. */
 function defaultFile(t) {
-  if (t.seasons && t.seasons.length && t.seasons[0].episodes.length) return t.seasons[0].episodes[0];
+  var seasons = orderSeasons(t.seasons);
+  if (seasons.length && seasons[0].episodes.length) return seasons[0].episodes[0];
   return t.files && t.files.length ? t.files[0] : null;
 }
 
@@ -1272,15 +1295,16 @@ function titleScreen(ctx, summary) {
       season.episodes.forEach(function (f) { episodesRow.appendChild(episodeCard(f)); });
       loadImages(episodesRow);
     }
-    data.seasons.forEach(function (s) {
+    var seasons = orderSeasons(data.seasons);
+    seasons.forEach(function (s) {
       var chip = h('div.chip', {
-        text: 'Season ' + s.season,
+        text: seasonLabel(s.season),
         focusable: true,
         focus: function () { show(s, chip); }
       });
       chips.push(chip);
     });
-    if (chips.length) show(data.seasons[0], chips[0]);
+    if (chips.length) show(seasons[0], chips[0]);
     return h('div.seasons', null, [
       h('div.chips', { data: { group: 'seasons', trap: 'x', scroll: 'x' } }, chips),
       h('section.row', null, episodesRow)
@@ -1330,7 +1354,7 @@ function titleScreen(ctx, summary) {
   load();
   return screen;
 }
-return { titleMeta: titleMeta, defaultFile: defaultFile, episodeCode: episodeCode, titleScreen: titleScreen };
+return { orderSeasons: orderSeasons, seasonLabel: seasonLabel, titleMeta: titleMeta, defaultFile: defaultFile, episodeCode: episodeCode, titleScreen: titleScreen };
 })();
 
 // ---- src/screens/search.js ----

@@ -58,6 +58,23 @@ test('down from the top bar goes into the first row', function () {
   assert.ok(row1.indexOf(go(bar[0], 'down')) >= 0);
 });
 
+test('left/right go to the item on the same line, however far, not into the row below', function () {
+  // Home at 1920 wide: Search at the left, Log at the right, the first row just below.
+  var search = { rect: r(60, 10, 120, 40), group: 'bar' };
+  var logBtn = { rect: r(1780, 10, 80, 40), group: 'bar' };
+  var cards = row(100, 60, 15, 'row1');
+  var items = [search, logBtn].concat(cards);
+  function move(item, dir) {
+    var cands = items.filter(function (c) { return c !== item; });
+    var i = pickNext(from(item), cands, dir);
+    return i < 0 ? null : cands[i];
+  }
+  assert.equal(move(logBtn, 'left'), search);
+  assert.equal(move(search, 'right'), logBtn);
+  assert.ok(cards.indexOf(move(search, 'down')) >= 0, 'down still goes into the row');
+  assert.ok(cards.indexOf(move(logBtn, 'down')) >= 0);
+});
+
 test('a grid: keyboard keys move by one in each direction', function () {
   var keys = [];
   for (var y = 0; y < 3; y++) for (var x = 0; x < 3; x++) keys.push({ rect: r(x * 50, y * 50, 45, 45), group: 'keys' });
