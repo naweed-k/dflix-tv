@@ -7,6 +7,7 @@ import { continueItems } from '../src/screens/home.js';
 import { titleMeta, defaultFile, episodeCode, orderSeasons, seasonLabel } from '../src/screens/title.js';
 import { runtimeText } from '../src/ui/cards.js';
 import { keyAction } from '../src/ui/keys.js';
+import { checkRows } from '../src/screens/checks.js';
 import { parseTitlePage } from '../src/dflix/pageParser.js';
 import { fixture, needs } from './helpers.js';
 
@@ -97,4 +98,67 @@ test('remote keys seen on this TV map to actions', function () {
   assert.equal(keyAction(10009), 'back');
   assert.equal(keyAction(10252), 'playpause');
   assert.equal(keyAction(65), null);
+});
+
+var CHECK_NAMES = ['Build', 'Key speed', 'Home load', 'Saved data', 'Last run ended with', 'Helper',
+  'Helper probe', 'Audio test', 'Screensaver'];
+
+test('checkRows shows each check', function () {
+  var rows = checkRows({
+    version: 'phase2-checks',
+    build: 'abc1234',
+    launch: { count: 2, firstMs: Date.UTC(2026, 11, 15, 10, 0), kept: true },
+    moves: { count: 3, avg: 30, worst: 50, heldCount: 1, heldAvg: 50 },
+    home: { ms: 2400, detail: { rows: 24, cards: 480 } },
+    previousRun: ['21:00:01 home: 24 rows', '21:00:09 Back on Home: handed to the TV'],
+    helper: { status: { node: 'v4.4.3', helper: 'abcdef0123456789abcdef0123456789abcdef01', loadError: null } },
+    probe: { result: {
+      default: { ok: false, status: null, bytes: 0, ms: 120, error: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' },
+      bundled: { ok: true, status: 206, bytes: 65536, ms: 340, error: null }
+    } },
+    audio: { original: 'tracks: en (on), ja · audio 1.2 MB · 0:20', both: 'error: MediaError 4' },
+    screensaver: 'ran 20:05'
+  });
+  assert.deepEqual(rows.map(function (r) { return r.name; }), CHECK_NAMES);
+  function value(name) { return rows.filter(function (r) { return r.name === name; })[0].value; }
+  assert.match(value('Build'), /phase2-checks.*abc1234/);
+  assert.match(value('Key speed'), /30 ms.*50 ms.*3 moves/);
+  assert.match(value('Home load'), /2\.4 s.*24 rows.*480 cards/);
+  assert.match(value('Saved data'), /launch 2/);
+  assert.match(value('Saved data'), /kept/);
+  assert.match(value('Last run ended with'), /Back on Home: handed to the TV/);
+  assert.match(value('Helper'), /v4\.4\.3.*abcdef0/);
+  assert.match(value('Helper probe'), /UNABLE_TO_GET_ISSUER_CERT_LOCALLY/);
+  assert.match(value('Helper probe'), /206.*65536/);
+  assert.match(value('Audio test'), /Original: tracks: en \(on\), ja/);
+  assert.match(value('Audio test'), /Japanese first \+ default: error: MediaError 4/);
+  assert.match(value('Screensaver'), /20:05/);
+});
+
+test('checkRows says what is missing', function () {
+  var rows = checkRows({});
+  assert.deepEqual(rows.map(function (r) { return r.name; }), CHECK_NAMES);
+  rows.forEach(function (r) {
+    assert.equal(typeof r.value, 'string', r.name);
+    assert.ok(r.value.length > 0, r.name);
+    assert.ok(!/undefined|null|NaN/.test(r.value), r.name + ': ' + r.value);
+  });
+  function value(name) { return rows.filter(function (r) { return r.name === name; })[0].value; }
+  assert.match(value('Key speed'), /not measured yet/);
+  assert.match(value('Home load'), /not measured yet/);
+  assert.match(value('Helper'), /not reachable/);
+  assert.match(value('Helper probe'), /not measured yet/);
+});
+
+test('checkRows: a first launch and an unreachable helper', function () {
+  var rows = checkRows({
+    launch: { count: 1, firstMs: 0, kept: false },
+    helper: { error: 'helper not reachable (Failed to fetch)' },
+    probe: { running: true }
+  });
+  function value(name) { return rows.filter(function (r) { return r.name === name; })[0].value; }
+  assert.match(value('Saved data'), /launch 1/);
+  assert.ok(!/kept since/.test(value('Saved data')));
+  assert.match(value('Helper'), /not reachable \(Failed to fetch\)/);
+  assert.match(value('Helper probe'), /probing/);
 });

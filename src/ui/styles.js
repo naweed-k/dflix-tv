@@ -84,5 +84,19 @@ export var CSS = [
 
   /* log */
   '.log{margin:0 3rem;height:44rem;overflow:hidden;font-family:Consolas,monospace;font-size:0.9rem;color:#b5b7c0;',
-  '  background:#111319;padding:1rem;border-radius:0.5rem;white-space:pre-wrap}'
+  '  background:#111319;padding:1rem;border-radius:0.5rem;white-space:pre-wrap}',
+
+  /* TV checks */
+  '.btn.small + .btn.small{margin-left:0.6rem}',
+  '.checks-buttons{padding:0.6rem 3rem 0.4rem}',
+  '.checks-buttons .btn{margin-bottom:0.6rem}',
+  '.checks-table{margin:0.4rem 3rem;border-collapse:collapse;width:calc(100% - 6rem);font-size:1rem}',
+  '.checks-table th{text-align:left;vertical-align:top;width:13rem;padding:0.55rem 1rem 0.55rem 0;color:#9a9ca6;',
+  '  font-weight:600;white-space:nowrap}',
+  '.checks-table td{padding:0.55rem 0;color:#e8e8ec;word-break:break-word}',
+  '.checks-table tr{border-bottom:0.08rem solid #23252e}',
+  '.checks-video{position:fixed;left:0;top:0;right:0;bottom:0;z-index:10;background:#000}',
+  '.checks-video video{width:100%;height:100%;object-fit:contain;display:block}',
+  '.checks-info{position:absolute;left:3rem;right:3rem;bottom:2.5rem;padding:0.8rem 1.2rem;border-radius:0.4rem;',
+  '  background:rgba(0,0,0,0.7);font-size:1.1rem;color:#fff}'
 ].join('\n');

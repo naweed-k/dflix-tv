@@ -1,4 +1,4 @@
-/* Home: a top bar (Search, Log), Continue Watching when dflix has entries, then dflix's own
+/* Home: a top bar (Search, TV checks, Log), Continue Watching when dflix has entries, then dflix's own
  * home rows (Recently Added, Trending Now, Movies...). Artwork loads only for the rows near
  * the focus, since each poster is about 77 KB. */
 
@@ -33,6 +33,7 @@ export function homeScreen(ctx) {
       h('div.brand', null, ['DFLIX ', h('b', { text: 'TV' })]),
       searchBtn,
       h('div.build', { text: 'build ' + ctx.build }),
+      h('div.btn.small', { text: 'TV checks', select: function () { ctx.openChecks(); } }),
       h('div.btn.small', { text: 'Log', select: function () { ctx.openLog(); } })
     ]),
     status,
@@ -79,6 +80,9 @@ export function homeScreen(ctx) {
       });
       status.style.display = 'none';
       loadNear(0);
+      if (ctx.checks && !ctx.checks.marks.get('home')) {
+        ctx.checks.marks.mark('home', { rows: rowEls.length, cards: rowsBox.querySelectorAll('.card').length });
+      }
       log('home: ' + rails.length + ' rows' + (items.length ? ', ' + items.length + ' to continue' : ''));
       var first = rowsBox.querySelector('.card');
       ctx.router.focusIfIdle(screen, first);

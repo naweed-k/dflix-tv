@@ -716,7 +716,21 @@ var CSS = [
 
   /* log */
   '.log{margin:0 3rem;height:44rem;overflow:hidden;font-family:Consolas,monospace;font-size:0.9rem;color:#b5b7c0;',
-  '  background:#111319;padding:1rem;border-radius:0.5rem;white-space:pre-wrap}'
+  '  background:#111319;padding:1rem;border-radius:0.5rem;white-space:pre-wrap}',
+
+  /* TV checks */
+  '.btn.small + .btn.small{margin-left:0.6rem}',
+  '.checks-buttons{padding:0.6rem 3rem 0.4rem}',
+  '.checks-buttons .btn{margin-bottom:0.6rem}',
+  '.checks-table{margin:0.4rem 3rem;border-collapse:collapse;width:calc(100% - 6rem);font-size:1rem}',
+  '.checks-table th{text-align:left;vertical-align:top;width:13rem;padding:0.55rem 1rem 0.55rem 0;color:#9a9ca6;',
+  '  font-weight:600;white-space:nowrap}',
+  '.checks-table td{padding:0.55rem 0;color:#e8e8ec;word-break:break-word}',
+  '.checks-table tr{border-bottom:0.08rem solid #23252e}',
+  '.checks-video{position:fixed;left:0;top:0;right:0;bottom:0;z-index:10;background:#000}',
+  '.checks-video video{width:100%;height:100%;object-fit:contain;display:block}',
+  '.checks-info{position:absolute;left:3rem;right:3rem;bottom:2.5rem;padding:0.8rem 1.2rem;border-radius:0.4rem;',
+  '  background:rgba(0,0,0,0.7);font-size:1.1rem;color:#fff}'
 ].join('\n');
 return { CSS: CSS };
 })();
@@ -1098,7 +1112,7 @@ return { posterCard: posterCard, cardRow: cardRow, runtimeText: runtimeText };
 
 // ---- src/screens/home.js ----
 __modules["src/screens/home.js"] = (function () {
-/* Home: a top bar (Search, Log), Continue Watching when dflix has entries, then dflix's own
+/* Home: a top bar (Search, TV checks, Log), Continue Watching when dflix has entries, then dflix's own
  * home rows (Recently Added, Trending Now, Movies...). Artwork loads only for the rows near
  * the focus, since each poster is about 77 KB. */
 
@@ -1133,6 +1147,7 @@ function homeScreen(ctx) {
       h('div.brand', null, ['DFLIX ', h('b', { text: 'TV' })]),
       searchBtn,
       h('div.build', { text: 'build ' + ctx.build }),
+      h('div.btn.small', { text: 'TV checks', select: function () { ctx.openChecks(); } }),
       h('div.btn.small', { text: 'Log', select: function () { ctx.openLog(); } })
     ]),
     status,
@@ -1179,6 +1194,9 @@ function homeScreen(ctx) {
       });
       status.style.display = 'none';
       loadNear(0);
+      if (ctx.checks && !ctx.checks.marks.get('home')) {
+        ctx.checks.marks.mark('home', { rows: rowEls.length, cards: rowsBox.querySelectorAll('.card').length });
+      }
       log('home: ' + rails.length + ' rows' + (items.length ? ', ' + items.length + ' to continue' : ''));
       var first = rowsBox.querySelector('.card');
       ctx.router.focusIfIdle(screen, first);
@@ -1539,14 +1557,394 @@ function logScreen(ctx) {
 return { logScreen: logScreen };
 })();
 
+// ---- src/screens/checks.js ----
+__modules["src/screens/checks.js"] = (function () {
+/* TV checks: one table to photograph, answering the open questions before Phase 3 (key speed,
+ * Home load time, saved data across a restart, how the last run ended, the helper on the TV,
+ * the audio-language trick, the screensaver). Buttons run the checks that need a press.
+ * ctx.checks comes from src/app.js: {version, launch, moves, marks, previousRun, helper,
+ * commit, audioUrl(mode)}. Results stay in ctx.checks.results while the app runs. */
+
+var h = __modules["src/ui/dom.js"].h; var clear = __modules["src/ui/dom.js"].clear;
+var log = __modules["src/ui/log.js"].log;
+
+var AUDIO_MODES = [
+  ['original', 'Original'],
+  ['first', 'Japanese first'],
+  ['default', 'Japanese default'],
+  ['both', 'Japanese first + default']
+];
+var SCREENSAVER_FILE = 358000; // MP4 H.264, from Phase 0
+
+function ms(n) {
+  return Math.round(n) + ' ms';
+}
+
+function two(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+
+function clock(seconds) {
+  var s = Math.max(0, Math.floor(seconds || 0));
+  return Math.floor(s / 60) + ':' + two(s % 60);
+}
+
+function dateText(t) {
+  var d = new Date(t);
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' +
+    two(d.getHours()) + ':' + two(d.getMinutes());
+}
+
+function probeText(name, r) {
+  if (!r) return name + ': no answer';
+  if (r.ok) return name + ': ok, ' + r.status + ', ' + r.bytes + ' bytes in ' + ms(r.ms);
+  return name + ': failed' + (r.status ? ', ' + r.status : '') + ', ' + r.bytes + ' bytes' +
+    (r.error ? ', ' + r.error : '') + (typeof r.ms === 'number' ? ' (' + ms(r.ms) + ')' : '');
+}
+
+/* The table: [{name, value}], every value a readable string, even with nothing measured. */
+function checkRows(state) {
+  var s = state || {};
+  var rows = [];
+  function add(name, value) { rows.push({ name: name, value: value }); }
+
+  add('Build', (s.version || 'unknown version') + ', build ' + (s.build || 'unknown'));
+
+  var m = s.moves;
+  if (m && m.count) {
+    add('Key speed', 'avg ' + ms(m.avg) + ', worst ' + ms(m.worst) + ' over ' + m.count + ' moves' +
+      (m.heldCount ? '; held keys: avg ' + ms(m.heldAvg) + ' over ' + m.heldCount : '; no held keys yet'));
+  } else {
+    add('Key speed', 'not measured yet (move around Home, hold an arrow too)');
+  }
+
+  if (s.home) {
+    var d = s.home.detail || {};
+    add('Home load', (s.home.ms / 1000).toFixed(1) + ' s, ' + (d.rows || 0) + ' rows, ' + (d.cards || 0) + ' cards');
+  } else {
+    add('Home load', 'not measured yet');
+  }
+
+  var l = s.launch;
+  if (l && l.kept) add('Saved data', 'launch ' + l.count + ', kept since ' + dateText(l.firstMs));
+  else if (l) add('Saved data', 'launch ' + l.count + ': nothing saved before (restart the TV, open again)');
+  else add('Saved data', 'not measured yet');
+
+  var prev = s.previousRun || [];
+  add('Last run ended with', prev.length ? prev.slice(-3).join('  |  ') : 'no earlier run saved');
+
+  var hs = s.helper || {};
+  if (hs.status) {
+    add('Helper', 'node ' + (hs.status.node || 'unknown') + ', helper ' +
+      (hs.status.helper ? hs.status.helper.slice(0, 7) : 'not loaded') +
+      (hs.status.loadError ? ', ' + hs.status.loadError : ''));
+  } else {
+    add('Helper', hs.error || 'not reachable');
+  }
+
+  var p = s.probe || {};
+  if (p.running) add('Helper probe', 'probing… (up to 40 s)');
+  else if (p.result) add('Helper probe', probeText('TV certificates', p.result.default) + '; ' +
+    probeText('bundled ISRG Root X1', p.result.bundled));
+  else if (p.error) add('Helper probe', p.error);
+  else add('Helper probe', 'not measured yet (press Probe helper)');
+
+  var audio = s.audio || {};
+  var done = AUDIO_MODES.filter(function (am) { return audio[am[0]]; });
+  add('Audio test', done.length ? done.map(function (am) { return am[1] + ': ' + audio[am[0]]; }).join('  |  ')
+    : 'not measured yet (play each version and listen)');
+
+  add('Screensaver', s.screensaver || 'not run yet (play it for 20 minutes, watch the TV)');
+  return rows;
+}
+
+function trackList(video) {
+  var list = video.audioTracks;
+  if (!list) return 'audioTracks missing';
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var t = list[i];
+    out.push((t.language || '?') + (t.label ? ' "' + t.label + '"' : '') + (t.enabled ? ' (on)' : ''));
+  }
+  return out.length ? out.join(', ') : 'no audio tracks listed';
+}
+
+function audioBytes(video) {
+  var n = video.webkitAudioDecodedByteCount;
+  if (typeof n !== 'number') return 'decoded audio n/a';
+  return 'decoded audio ' + (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
+}
+
+function checksScreen(ctx) {
+  var checks = ctx.checks;
+  var results = checks.results = checks.results || {
+    helper: {}, probe: {}, audio: {}, screensaver: null
+  };
+  var table = h('table.checks-table');
+  var overlay = null; // the open video, if any
+  var alive = true;
+
+  function state() {
+    return {
+      version: checks.version,
+      build: ctx.build,
+      launch: checks.launch,
+      moves: checks.moves.summary(),
+      home: checks.marks.get('home'),
+      previousRun: checks.previousRun,
+      helper: results.helper,
+      probe: results.probe,
+      audio: results.audio,
+      screensaver: results.screensaver
+    };
+  }
+
+  function refresh() {
+    if (!alive) return;
+    clear(table);
+    checkRows(state()).forEach(function (r) {
+      table.appendChild(h('tr', null, [h('th', { text: r.name }), h('td', { text: r.value })]));
+    });
+  }
+
+  function askHelper() {
+    return checks.helper.status().then(function (st) {
+      results.helper = { status: st };
+    }, function (e) {
+      results.helper = { error: e.message };
+    }).then(refresh);
+  }
+
+  function probe() {
+    if (results.probe.running) return;
+    results.probe = { running: true };
+    refresh();
+    checks.helper.probe().then(function (r) {
+      results.probe = { result: r };
+      log('helper probe: ' + JSON.stringify(r));
+    }, function (e) {
+      results.probe = { error: e.message };
+      log('helper probe failed: ' + e.message);
+    }).then(askHelper);
+  }
+
+  /* A full-screen video. The line under it is prompt + describe(video, secondsOpen); Back
+   * closes it and passes describe's last line (or the error) to onClose. */
+  function openVideo(src, loop, prompt, describe, onClose) {
+    var video = h('video', { autoplay: true });
+    video.loop = loop;
+    var text = h('div.checks-info');
+    var box = h('div.checks-video', null, [video, text]);
+    var started = Date.now();
+    var error = null;
+    function line() {
+      return error ? 'error: ' + error : describe(video, (Date.now() - started) / 1000);
+    }
+    function update() { text.textContent = prompt + ' · ' + line() + '   (Back to close)'; }
+    video.addEventListener('error', function () {
+      var e = video.error;
+      error = 'MediaError ' + (e ? e.code : '?') + (e && e.message ? ' ' + e.message : '');
+      log('video error (' + src + '): ' + error);
+      update();
+    });
+    var timer = setInterval(update, 1000);
+    el.appendChild(box);
+    video.src = src;
+    update();
+    overlay = {
+      close: function () {
+        clearInterval(timer);
+        var last = line();
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        if (box.parentNode) box.parentNode.removeChild(box);
+        overlay = null;
+        onClose(last);
+        refresh();
+      }
+    };
+  }
+
+  function playAudio(mode, label) {
+    var src = checks.audioUrl(mode);
+    log('audio test ' + label + ': ' + src);
+    openVideo(src, false, label + ' · listen: English or Japanese?', function (video) {
+      return 'tracks: ' + trackList(video) + ' · ' + audioBytes(video) + ' · ' +
+        clock(video.currentTime || 0) + ' played';
+    }, function (last) {
+      results.audio[mode] = last;
+      log('audio test ' + label + ' closed: ' + last);
+    });
+  }
+
+  function screensaver() {
+    log('screensaver test started');
+    openVideo(ctx.client.streamUrl(SCREENSAVER_FILE), true,
+      'Screensaver test: does the TV dim or start its screensaver?', function (video, sec) {
+        return 'ran ' + clock(sec);
+      }, function (last) {
+        results.screensaver = last;
+        log('screensaver test closed: ' + last);
+      });
+  }
+
+  var buttons = [h('div.btn', { text: 'Probe helper', select: probe })]
+    .concat(AUDIO_MODES.map(function (am) {
+      return h('div.btn', { text: am[1], select: function () { playAudio(am[0], am[1]); } });
+    }))
+    .concat([h('div.btn', { text: 'Screensaver test', select: screensaver })]);
+
+  var el = h('div.screen.checks-screen', null, [
+    h('div.topbar', null, [
+      h('div.brand', null, ['TV checks']),
+      h('div.build', { text: 'photograph this table' })
+    ]),
+    h('div.checks-buttons', null, buttons),
+    table
+  ]);
+
+  refresh();
+  return {
+    name: 'checks',
+    el: el,
+    firstFocus: function () { return buttons[0]; },
+    onShow: function () { refresh(); askHelper(); },
+    onKey: function (action) {
+      if (!overlay) return false;
+      if (action === 'back') overlay.close();
+      return true; // the video is full screen: no moving focus behind it
+    },
+    destroy: function () {
+      if (overlay) overlay.close();
+      alive = false;
+    }
+  };
+}
+return { clock: clock, checkRows: checkRows, checksScreen: checksScreen };
+})();
+
+// ---- src/checks/recorders.js ----
+__modules["src/checks/recorders.js"] = (function () {
+/* Recorders for the TV checks screen: a launch counter (does saved data survive a TV restart?),
+ * arrow-key move timing, and named time marks (Home load). Storage may be null or throw
+ * (disabled, full): the app must start anyway. Plain ES2017. */
+
+var LAUNCHES = 'dflixtv.launches';
+
+/* Counts this launch. kept is true when an earlier launch was found in storage. */
+function countLaunch(storage, nowMs) {
+  var fresh = { count: 1, firstMs: nowMs, kept: false };
+  var before = null;
+  try {
+    before = storage ? JSON.parse(storage.getItem(LAUNCHES) || 'null') : null;
+  } catch (e) {
+    return fresh;
+  }
+  var result = fresh;
+  if (before && typeof before.count === 'number' && typeof before.firstMs === 'number') {
+    result = { count: before.count + 1, firstMs: before.firstMs, kept: true };
+  }
+  try {
+    if (storage) storage.setItem(LAUNCHES, JSON.stringify({ count: result.count, firstMs: result.firstMs }));
+  } catch (e) { /* can't save: the next launch will say so */ }
+  return result;
+}
+
+/* Times of arrow-key moves in ms; held = the key was held down (auto-repeat). */
+function createMoveStats() {
+  var all = [];
+  var held = [];
+  function avg(list) {
+    if (!list.length) return null;
+    return list.reduce(function (a, b) { return a + b; }, 0) / list.length;
+  }
+  return {
+    record: function (ms, isHeld) {
+      all.push(ms);
+      if (isHeld) held.push(ms);
+    },
+    summary: function () {
+      return {
+        count: all.length,
+        avg: avg(all),
+        worst: all.length ? Math.max.apply(null, all) : null,
+        heldCount: held.length,
+        heldAvg: avg(held)
+      };
+    }
+  };
+}
+
+function defaultClock() {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+/* Named marks timed from createMarks(): mark('home', {rows, cards}), get('home') -> {ms, detail}. */
+function createMarks(clock) {
+  clock = clock || defaultClock;
+  var start = clock();
+  var marks = {};
+  return {
+    mark: function (name, detail) {
+      marks[name] = { ms: clock() - start, detail: detail === undefined ? null : detail };
+    },
+    get: function (name) {
+      return Object.prototype.hasOwnProperty.call(marks, name) ? marks[name] : null;
+    }
+  };
+}
+return { countLaunch: countLaunch, createMoveStats: createMoveStats, createMarks: createMarks };
+})();
+
+// ---- src/platform/helper.js ----
+__modules["src/platform/helper.js"] = (function () {
+/* The TizenBrew helper as seen from the app (TizenBrew-specific: only src/app.js imports this).
+ * service.js, TizenBrew's serviceFile, listens on the TV at 127.0.0.1:8097 and loads helper code
+ * from this repo at the commit the app asks for. Plain ES2017. */
+
+var HELPER_BASE = 'http://127.0.0.1:8097';
+
+/* The commit in the app's own script URL (.../dflix-tv@<40 hex>/dist/app.js), or null. */
+function commitFromScriptUrl(src) {
+  var m = /\/gh\/naweed-k\/dflix-tv@([0-9a-f]{40})\//.exec(String(src || ''));
+  return m ? m[1] : null;
+}
+
+/* status(), load(sha) and probe() each give a Promise of the helper's JSON, or reject with an
+ * Error whose message reads well on the TV. */
+function createHelperClient(fetchFn, base) {
+  base = base || HELPER_BASE;
+  function call(path) {
+    return fetchFn(base + path).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (text) {
+          throw new Error('helper answered ' + res.status + ': ' + text.trim());
+        });
+      }
+      return res.json();
+    }, function (e) {
+      throw new Error('helper not reachable (' + (e && e.message ? e.message : String(e)) + ')');
+    });
+  }
+  return {
+    status: function () { return call('/status'); },
+    load: function (sha) { return call('/load?sha=' + encodeURIComponent(sha)); },
+    probe: function () { return call('/probe'); }
+  };
+}
+return { HELPER_BASE: HELPER_BASE, commitFromScriptUrl: commitFromScriptUrl, createHelperClient: createHelperClient };
+})();
+
 // ---- src/app.js ----
 __modules["src/app.js"] = (function () {
 /* DFLIX TV app entry. scripts/build.js bundles this and everything it imports into
  * dist/app.js, which the loader injects (package.json "appEntry").
  *
- * The only TizenBrew-specific part of the app is in this file: running once in the top
- * frame (TizenBrew injects into every frame) and the move to /robots.txt. Screens and the
- * data layer don't know about TizenBrew, so they can move to a .wgt later (Route B).
+ * The only TizenBrew-specific parts of the app are this file (running once in the top frame,
+ * since TizenBrew injects into every frame; the move to /robots.txt; the TV checks set-up)
+ * and src/platform/. Screens and the data layer don't know about TizenBrew, so they can move
+ * to a .wgt later (Route B).
  * Plain ES2017 (Chromium 76). */
 
 var createDflixClient = __modules["src/dflix/client.js"].createDflixClient;
@@ -1555,13 +1953,62 @@ var CSS = __modules["src/ui/styles.js"].CSS;
 var createFocus = __modules["src/ui/focus.js"].createFocus;
 var createRouter = __modules["src/ui/router.js"].createRouter;
 var keyAction = __modules["src/ui/keys.js"].keyAction;
-var log = __modules["src/ui/log.js"].log;
+var log = __modules["src/ui/log.js"].log; var keepLog = __modules["src/ui/log.js"].keepLog; var previousRun = __modules["src/ui/log.js"].previousRun;
 var homeScreen = __modules["src/screens/home.js"].homeScreen;
 var titleScreen = __modules["src/screens/title.js"].titleScreen; var episodeCode = __modules["src/screens/title.js"].episodeCode;
 var searchScreen = __modules["src/screens/search.js"].searchScreen;
 var logScreen = __modules["src/screens/log.js"].logScreen;
+var checksScreen = __modules["src/screens/checks.js"].checksScreen;
+var countLaunch = __modules["src/checks/recorders.js"].countLaunch; var createMoveStats = __modules["src/checks/recorders.js"].createMoveStats; var createMarks = __modules["src/checks/recorders.js"].createMarks;
+var commitFromScriptUrl = __modules["src/platform/helper.js"].commitFromScriptUrl; var createHelperClient = __modules["src/platform/helper.js"].createHelperClient;
 
-var VERSION = 'phase2';
+var VERSION = 'phase2-checks';
+
+// The URL this script was loaded from: .../dflix-tv@<commit>/dist/app.js on the TV. Only
+// readable while the bundle first runs, so it is captured here, not in start().
+var SCRIPT_SRC = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
+
+// TV checks round: the PC serves header-edited copies of A Galaxy Next Door (fileId 289359;
+// audio 2 English, 3 Japanese) with npm run serve:tv (scripts/tvtest.js).
+var PC_TEST_SERVER = 'http://192.168.0.103:8765';
+
+function storageOrNull() {
+  try {
+    return window.localStorage || null;
+  } catch (e) {
+    return null; // disabled: the app runs without saved data
+  }
+}
+
+function setUpChecks() {
+  var storage = storageOrNull();
+  var previous = previousRun(storage); // read before this run's lines replace it
+  keepLog(storage);
+  var commit = commitFromScriptUrl(SCRIPT_SRC);
+  var helper = createHelperClient(function (url) { return fetch(url, { cache: 'no-store' }); });
+  if (commit) {
+    helper.load(commit).then(function (st) {
+      log('helper: node ' + st.node + ', helper ' + (st.helper ? st.helper.slice(0, 7) : 'none') +
+        (st.loadError ? ', ' + st.loadError : ''));
+    }, function (e) {
+      log(e.message);
+    });
+  } else {
+    log('helper: not asked to load (no commit in the script URL: ' + (SCRIPT_SRC || 'none') + ')');
+  }
+  return {
+    version: VERSION,
+    launch: countLaunch(storage, Date.now()),
+    moves: createMoveStats(),
+    marks: createMarks(),
+    previousRun: previous,
+    helper: helper,
+    commit: commit,
+    audioUrl: function (mode) {
+      return PC_TEST_SERVER + '/tvtest/audio/' + mode + '/289359?track=3';
+    }
+  };
+}
 
 // The app runs on dflix.live/robots.txt: a plain text page, so dflix's own web app never
 // loads underneath. A TV still on an older module setting starts on the home page instead;
@@ -1593,12 +2040,14 @@ function start() {
   document.body.appendChild(root);
   document.body.appendChild(toastEl);
 
+  var checks = setUpChecks();
   var focus = createFocus();
   var router = createRouter(root, focus);
   var toastTimer = null;
 
   var ctx = {
     build: window.__dflixBuild || 'dev',
+    checks: checks,
     client: createDflixClient({
       sendBeacon: navigator.sendBeacon ? navigator.sendBeacon.bind(navigator) : null
     }),
@@ -1613,6 +2062,7 @@ function start() {
     openTitle: function (summary) { router.push(titleScreen(ctx, summary)); },
     openSearch: function () { router.push(searchScreen(ctx)); },
     openLog: function () { router.push(logScreen(ctx)); },
+    openChecks: function () { router.push(checksScreen(ctx)); },
     // Phase 3 replaces this with the player.
     play: function (title, file) {
       var what = (title ? title.title : '') + (file && episodeCode(file) ? ' ' + episodeCode(file) : '');
@@ -1632,15 +2082,29 @@ function start() {
     if (action === 'back') {
       // On the first screen, Back is left to the TV (it closes the app).
       if (router.back()) e.preventDefault();
+      else log('Back on Home: handed to the TV');
       return;
     }
     e.preventDefault();
     if (action === 'ok') focus.select();
-    else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') focus.move(action);
+    else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+      // Key speed: from the key to the frame after the move is painted. Not counted on the
+      // checks screen itself, where closing a test video can delay the next frame.
+      var t0 = performance.now();
+      var held = e.repeat;
+      var timed = !screen || screen.name !== 'checks';
+      focus.move(action);
+      if (timed) {
+        requestAnimationFrame(function () {
+          setTimeout(function () { checks.moves.record(performance.now() - t0, held); }, 0);
+        });
+      }
+    }
   }, true);
 
   router.push(homeScreen(ctx));
-  log('DFLIX TV ' + VERSION + ', build ' + ctx.build + ', on ' + location.pathname);
+  log('DFLIX TV ' + VERSION + ', build ' + ctx.build + ', on ' + location.pathname +
+    ', launch ' + checks.launch.count + (checks.launch.kept ? '' : ' (no saved data found)'));
 }
 
 // TizenBrew injects into every frame, and may inject twice: run once, in the top frame.

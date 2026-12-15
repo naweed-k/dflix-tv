@@ -1,9 +1,10 @@
 /* DFLIX TV app entry. scripts/build.js bundles this and everything it imports into
  * dist/app.js, which the loader injects (package.json "appEntry").
  *
- * The only TizenBrew-specific part of the app is in this file: running once in the top
- * frame (TizenBrew injects into every frame) and the move to /robots.txt. Screens and the
- * data layer don't know about TizenBrew, so they can move to a .wgt later (Route B).
+ * The only TizenBrew-specific parts of the app are this file (running once in the top frame,
+ * since TizenBrew injects into every frame; the move to /robots.txt; the TV checks set-up)
+ * and src/platform/. Screens and the data layer don't know about TizenBrew, so they can move
+ * to a .wgt later (Route B).
  * Plain ES2017 (Chromium 76). */
 
 import { createDflixClient } from './dflix/client.js';
@@ -12,13 +13,62 @@ import { CSS } from './ui/styles.js';
 import { createFocus } from './ui/focus.js';
 import { createRouter } from './ui/router.js';
 import { keyAction } from './ui/keys.js';
-import { log } from './ui/log.js';
+import { log, keepLog, previousRun } from './ui/log.js';
 import { homeScreen } from './screens/home.js';
 import { titleScreen, episodeCode } from './screens/title.js';
 import { searchScreen } from './screens/search.js';
 import { logScreen } from './screens/log.js';
+import { checksScreen } from './screens/checks.js';
+import { countLaunch, createMoveStats, createMarks } from './checks/recorders.js';
+import { commitFromScriptUrl, createHelperClient } from './platform/helper.js';
 
-var VERSION = 'phase2';
+var VERSION = 'phase2-checks';
+
+// The URL this script was loaded from: .../dflix-tv@<commit>/dist/app.js on the TV. Only
+// readable while the bundle first runs, so it is captured here, not in start().
+var SCRIPT_SRC = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
+
+// TV checks round: the PC serves header-edited copies of A Galaxy Next Door (fileId 289359;
+// audio 2 English, 3 Japanese) with npm run serve:tv (scripts/tvtest.js).
+var PC_TEST_SERVER = 'http://192.168.0.103:8765';
+
+function storageOrNull() {
+  try {
+    return window.localStorage || null;
+  } catch (e) {
+    return null; // disabled: the app runs without saved data
+  }
+}
+
+function setUpChecks() {
+  var storage = storageOrNull();
+  var previous = previousRun(storage); // read before this run's lines replace it
+  keepLog(storage);
+  var commit = commitFromScriptUrl(SCRIPT_SRC);
+  var helper = createHelperClient(function (url) { return fetch(url, { cache: 'no-store' }); });
+  if (commit) {
+    helper.load(commit).then(function (st) {
+      log('helper: node ' + st.node + ', helper ' + (st.helper ? st.helper.slice(0, 7) : 'none') +
+        (st.loadError ? ', ' + st.loadError : ''));
+    }, function (e) {
+      log(e.message);
+    });
+  } else {
+    log('helper: not asked to load (no commit in the script URL: ' + (SCRIPT_SRC || 'none') + ')');
+  }
+  return {
+    version: VERSION,
+    launch: countLaunch(storage, Date.now()),
+    moves: createMoveStats(),
+    marks: createMarks(),
+    previousRun: previous,
+    helper: helper,
+    commit: commit,
+    audioUrl: function (mode) {
+      return PC_TEST_SERVER + '/tvtest/audio/' + mode + '/289359?track=3';
+    }
+  };
+}
 
 // The app runs on dflix.live/robots.txt: a plain text page, so dflix's own web app never
 // loads underneath. A TV still on an older module setting starts on the home page instead;
@@ -50,12 +100,14 @@ function start() {
   document.body.appendChild(root);
   document.body.appendChild(toastEl);
 
+  var checks = setUpChecks();
   var focus = createFocus();
   var router = createRouter(root, focus);
   var toastTimer = null;
 
   var ctx = {
     build: window.__dflixBuild || 'dev',
+    checks: checks,
     client: createDflixClient({
       sendBeacon: navigator.sendBeacon ? navigator.sendBeacon.bind(navigator) : null
     }),
@@ -70,6 +122,7 @@ function start() {
     openTitle: function (summary) { router.push(titleScreen(ctx, summary)); },
     openSearch: function () { router.push(searchScreen(ctx)); },
     openLog: function () { router.push(logScreen(ctx)); },
+    openChecks: function () { router.push(checksScreen(ctx)); },
     // Phase 3 replaces this with the player.
     play: function (title, file) {
       var what = (title ? title.title : '') + (file && episodeCode(file) ? ' ' + episodeCode(file) : '');
@@ -89,15 +142,29 @@ function start() {
     if (action === 'back') {
       // On the first screen, Back is left to the TV (it closes the app).
       if (router.back()) e.preventDefault();
+      else log('Back on Home: handed to the TV');
       return;
     }
     e.preventDefault();
     if (action === 'ok') focus.select();
-    else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') focus.move(action);
+    else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+      // Key speed: from the key to the frame after the move is painted. Not counted on the
+      // checks screen itself, where closing a test video can delay the next frame.
+      var t0 = performance.now();
+      var held = e.repeat;
+      var timed = !screen || screen.name !== 'checks';
+      focus.move(action);
+      if (timed) {
+        requestAnimationFrame(function () {
+          setTimeout(function () { checks.moves.record(performance.now() - t0, held); }, 0);
+        });
+      }
+    }
   }, true);
 
   router.push(homeScreen(ctx));
-  log('DFLIX TV ' + VERSION + ', build ' + ctx.build + ', on ' + location.pathname);
+  log('DFLIX TV ' + VERSION + ', build ' + ctx.build + ', on ' + location.pathname +
+    ', launch ' + checks.launch.count + (checks.launch.kept ? '' : ' (no saved data found)'));
 }
 
 // TizenBrew injects into every frame, and may inject twice: run once, in the top frame.
