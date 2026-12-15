@@ -124,7 +124,7 @@ export function createTvTestHandler(openUpstream) {
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(text + '\n');
     }
-    if (req.method !== 'GET') return fail(405, 'GET only');
+    if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405, 'GET or HEAD only');
     if (!target) return fail(404, 'not a /tvtest/audio/<original|first|default|both>/<fileId> path');
     if (!(track > 0) || Math.floor(track) !== track) return fail(400, 'add ?track=<audio track number>');
 
@@ -142,6 +142,10 @@ export function createTvTestHandler(openUpstream) {
         'Content-Length': String(r.end - r.start + 1),
         'Cache-Control': 'no-store'
       });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
       if (r.fromHead) {
         res.write(Buffer.from(h.head.subarray(r.fromHead[0], r.fromHead[1] + 1)));
       }
@@ -157,7 +161,13 @@ export function createTvTestHandler(openUpstream) {
           res.destroy();
           return;
         }
+        if (res.destroyed) { // cancelled while waiting for dflix
+          up.stream.destroy();
+          return;
+        }
         up.stream.on('error', function () { res.destroy(); });
+        // The TV cancels a request on every seek: close the dflix stream with it.
+        res.on('close', function () { if (!up.stream.destroyed) up.stream.destroy(); });
         up.stream.pipe(res);
       }, function () { res.destroy(); });
       req.on('close', function () { if (!res.writableEnded) res.destroy(); });

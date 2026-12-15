@@ -59,7 +59,9 @@ export function checkRows(state) {
 
   if (s.home) {
     var d = s.home.detail || {};
-    add('Home load', (s.home.ms / 1000).toFixed(1) + ' s, ' + (d.rows || 0) + ' rows, ' + (d.cards || 0) + ' cards');
+    add('Home load', (s.home.ms / 1000).toFixed(1) + ' s' +
+      (typeof s.home.pageMs === 'number' ? ' (' + (s.home.pageMs / 1000).toFixed(1) + ' s since the page started)' : '') +
+      ', ' + (d.rows || 0) + ' rows, ' + (d.cards || 0) + ' cards');
   } else {
     add('Home load', 'not measured yet');
   }

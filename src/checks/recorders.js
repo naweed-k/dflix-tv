@@ -52,14 +52,17 @@ function defaultClock() {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
-/* Named marks timed from createMarks(): mark('home', {rows, cards}), get('home') -> {ms, detail}. */
-export function createMarks(clock) {
+/* Named marks: mark('home', {rows, cards}), get('home') -> {ms, pageMs, detail}. ms counts from
+ * createMarks(); pageMs from when the page began loading (performance.now), so it also covers
+ * the loader fetching the app. */
+export function createMarks(clock, pageClock) {
   clock = clock || defaultClock;
+  pageClock = pageClock || defaultClock;
   var start = clock();
   var marks = {};
   return {
     mark: function (name, detail) {
-      marks[name] = { ms: clock() - start, detail: detail === undefined ? null : detail };
+      marks[name] = { ms: clock() - start, pageMs: pageClock(), detail: detail === undefined ? null : detail };
     },
     get: function (name) {
       return Object.prototype.hasOwnProperty.call(marks, name) ? marks[name] : null;

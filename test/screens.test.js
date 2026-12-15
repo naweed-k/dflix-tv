@@ -109,7 +109,7 @@ test('checkRows shows each check', function () {
     build: 'abc1234',
     launch: { count: 2, firstMs: Date.UTC(2026, 11, 15, 10, 0), kept: true },
     moves: { count: 3, avg: 30, worst: 50, heldCount: 1, heldAvg: 50 },
-    home: { ms: 2400, detail: { rows: 24, cards: 480 } },
+    home: { ms: 2400, pageMs: 5100, detail: { rows: 24, cards: 480 } },
     previousRun: ['21:00:01 home: 24 rows', '21:00:09 Back on Home: handed to the TV'],
     helper: { status: { node: 'v4.4.3', helper: 'abcdef0123456789abcdef0123456789abcdef01', loadError: null } },
     probe: { result: {
@@ -124,6 +124,7 @@ test('checkRows shows each check', function () {
   assert.match(value('Build'), /phase2-checks.*abc1234/);
   assert.match(value('Key speed'), /30 ms.*50 ms.*3 moves/);
   assert.match(value('Home load'), /2\.4 s.*24 rows.*480 cards/);
+  assert.match(value('Home load'), /5\.1 s since the page started/);
   assert.match(value('Saved data'), /launch 2/);
   assert.match(value('Saved data'), /kept/);
   assert.match(value('Last run ended with'), /Back on Home: handed to the TV/);

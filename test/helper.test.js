@@ -48,7 +48,7 @@ function startStub(routes) {
   vm.createContext(sandbox);
   vm.runInContext(STUB, sandbox, { filename: 'service.js' });
   assert.ok(handler, 'the stub listens at start');
-  function call(url) {
+  function call(url, origin) {
     return new Promise(function (resolve) {
       var res = {
         status: null, headers: null, body: '',
@@ -59,7 +59,8 @@ function startStub(routes) {
           resolve({ status: this.status, headers: this.headers, text: this.body });
         }
       };
-      handler({ method: 'GET', url: url, headers: {} }, res);
+      var headers = origin === null ? {} : { origin: origin || 'https://dflix.live' };
+      handler({ method: 'GET', url: url, headers: headers }, res);
     });
   }
   function status() {
@@ -193,4 +194,21 @@ test('helper/main.js probes only dflix.live', function () {
   hosts.forEach(function (h) { assert.equal(h, 'dflix.live'); });
   assert.ok(HELPER.indexOf('/api/audio') < 0);
   assert.match(HELPER, /-----BEGIN CERTIFICATE-----/);
+});
+
+test('only the app on https://dflix.live may use the helper', async function () {
+  var stub = startStub(routesFor(SHA_A, 'probe A'));
+  // An <img> or <script> on another page sends no Origin; a fetch from another page sends its own.
+  var noOrigin = await stub.call('/load?sha=' + SHA_A, null);
+  assert.equal(noOrigin.status, 403);
+  var other = await stub.call('/load?sha=' + SHA_A, 'https://www.youtube.com');
+  assert.equal(other.status, 403);
+  var lookalike = await stub.call('/load?sha=' + SHA_A, 'https://dflix.live.evil.example');
+  assert.equal(lookalike.status, 403);
+  assert.deepEqual(stub.fetched, [], 'nothing downloaded for a refused request');
+  assert.equal((await stub.call('/status', null)).status, 403);
+  var ok = await stub.call('/load?sha=' + SHA_A);
+  assert.equal(ok.status, 200);
+  assert.equal((await stub.call('/probe', 'https://www.youtube.com')).status, 403, 'helper routes too');
+  assert.equal((await stub.call('/probe')).text, 'probe A');
 });

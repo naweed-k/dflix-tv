@@ -1620,7 +1620,9 @@ function checkRows(state) {
 
   if (s.home) {
     var d = s.home.detail || {};
-    add('Home load', (s.home.ms / 1000).toFixed(1) + ' s, ' + (d.rows || 0) + ' rows, ' + (d.cards || 0) + ' cards');
+    add('Home load', (s.home.ms / 1000).toFixed(1) + ' s' +
+      (typeof s.home.pageMs === 'number' ? ' (' + (s.home.pageMs / 1000).toFixed(1) + ' s since the page started)' : '') +
+      ', ' + (d.rows || 0) + ' rows, ' + (d.cards || 0) + ' cards');
   } else {
     add('Home load', 'not measured yet');
   }
@@ -1880,14 +1882,17 @@ function defaultClock() {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
-/* Named marks timed from createMarks(): mark('home', {rows, cards}), get('home') -> {ms, detail}. */
-function createMarks(clock) {
+/* Named marks: mark('home', {rows, cards}), get('home') -> {ms, pageMs, detail}. ms counts from
+ * createMarks(); pageMs from when the page began loading (performance.now), so it also covers
+ * the loader fetching the app. */
+function createMarks(clock, pageClock) {
   clock = clock || defaultClock;
+  pageClock = pageClock || defaultClock;
   var start = clock();
   var marks = {};
   return {
     mark: function (name, detail) {
-      marks[name] = { ms: clock() - start, detail: detail === undefined ? null : detail };
+      marks[name] = { ms: clock() - start, pageMs: pageClock(), detail: detail === undefined ? null : detail };
     },
     get: function (name) {
       return Object.prototype.hasOwnProperty.call(marks, name) ? marks[name] : null;

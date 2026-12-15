@@ -75,13 +75,14 @@ test('createMoveStats', function () {
   assert.equal(s.heldAvg, 50);
 });
 
-test('createMarks times from its own start', function () {
+test('createMarks times from its own start and from the page start', function () {
   var now = 100;
-  var marks = createMarks(function () { return now; });
+  var marks = createMarks(function () { return now; }, function () { return now + 3000; });
   assert.equal(marks.get('home'), null);
   now = 2500;
   marks.mark('home', { rows: 24 });
-  assert.deepEqual(marks.get('home'), { ms: 2400, detail: { rows: 24 } });
+  // pageMs: since the page began loading, so it includes the loader fetching the app.
+  assert.deepEqual(marks.get('home'), { ms: 2400, pageMs: 5500, detail: { rows: 24 } });
 });
 
 test('commitFromScriptUrl', function () {

@@ -9,6 +9,9 @@
  *   anything else         the loaded helper's handle(req, res, url), else 404.
  *
  * Listens on 127.0.0.1 only, and downloads only from cdn.jsdelivr.net/gh/naweed-k/dflix-tv@<sha>.
+ * Answers only requests with Origin: https://dflix.live, which the browser adds to the app's own
+ * fetches and other pages can't fake; an <img> or another site's page is refused. (GitHub, and
+ * so jsDelivr, can serve a fork's commit under this repo's name, so the sha alone isn't enough.)
  * TizenBrew runs this in a vm sandbox with require and module but no `global`. Tests set the
  * sandbox variable __dflixHelperTest = {listen(handler), get(url) -> Promise of {status, text}}
  * in place of the real network. */
@@ -16,6 +19,7 @@
   var PORT = 8097;
   var HOST = '127.0.0.1';
   var CDN = 'https://cdn.jsdelivr.net/gh/naweed-k/dflix-tv@';
+  var APP_ORIGIN = 'https://dflix.live';
   var url = require('url');
   var started = Date.now();
   var current = null; // the loaded helper's module.exports
@@ -96,6 +100,9 @@
   }
 
   io.listen(function (req, res) {
+    if (!req.headers || req.headers.origin !== APP_ORIGIN) {
+      return send(res, 403, 'only the DFLIX TV app may use this helper');
+    }
     var u = url.parse(req.url, true);
     if (u.pathname === '/status') return send(res, 200, status());
     if (u.pathname === '/load') {

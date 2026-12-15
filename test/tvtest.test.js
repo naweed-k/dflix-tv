@@ -147,3 +147,66 @@ test('the handler answers 422 when the file has no readable Tracks', async funct
     server.close();
   }
 });
+
+function request(server, method, url, range) {
+  return new Promise(function (resolve, reject) {
+    var req = http.request({ host: '127.0.0.1', port: server.address().port, path: url, method: method,
+      headers: range ? { Range: range } : {} }, function (res) {
+      var chunks = [];
+      res.on('data', function (c) { chunks.push(c); });
+      res.on('end', function () { resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }); });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('HEAD gets the same headers and no body', needs(REAL), async function () {
+  var head = new Uint8Array(fs.readFileSync(path.join(FIXTURES, REAL)));
+  var file = new Uint8Array(head.length + 1000);
+  file.set(head, 0);
+  var seen = [];
+  var server = await serve(createTvTestHandler(fakeUpstream(file, seen)));
+  try {
+    var r = await request(server, 'HEAD', '/tvtest/audio/both/289359?track=3', 'bytes=0-');
+    assert.equal(r.status, 206);
+    assert.equal(r.headers['content-range'], 'bytes 0-' + (file.length - 1) + '/' + file.length);
+    assert.equal(r.headers['content-length'], String(file.length));
+    assert.equal(r.body.length, 0);
+    assert.equal(seen.length, 1, 'only the header was fetched from dflix');
+    assert.equal((await request(server, 'POST', '/tvtest/audio/both/289359?track=3')).status, 405);
+  } finally {
+    server.close();
+  }
+});
+
+test('when the TV cancels a request, the dflix stream is closed too', needs(REAL), async function () {
+  var head = new Uint8Array(fs.readFileSync(path.join(FIXTURES, REAL)));
+  var upstreams = [];
+  var open = function (fileId, start, end) {
+    if (start === 0) {
+      return Promise.resolve({ status: 206, headers: { 'content-range': 'bytes 0-262143/100000000' },
+        stream: Readable.from([Buffer.from(head)]) });
+    }
+    // A long body that keeps coming until someone stops it.
+    var s = new Readable({ read: function () { this.push(Buffer.alloc(16384, 1)); } });
+    upstreams.push(s);
+    return Promise.resolve({ status: 206, headers: { 'content-range': 'bytes ' + start + '-' + end + '/100000000' }, stream: s });
+  };
+  var server = await serve(createTvTestHandler(open));
+  try {
+    await new Promise(function (resolve, reject) {
+      var req = http.get({ host: '127.0.0.1', port: server.address().port,
+        path: '/tvtest/audio/both/289359?track=3', headers: { Range: 'bytes=5000000-' } }, function (res) {
+        res.once('data', function () { req.destroy(); resolve(); });
+      });
+      req.on('error', function () { /* the abort itself */ });
+      setTimeout(function () { reject(new Error('no data')); }, 3000);
+    });
+    await new Promise(function (r) { setTimeout(r, 200); });
+    assert.equal(upstreams.length, 1);
+    assert.equal(upstreams[0].destroyed, true, 'the dflix stream was closed');
+  } finally {
+    server.close();
+  }
+});
