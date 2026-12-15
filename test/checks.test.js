@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { log, keepLog, previousRun } from '../src/ui/log.js';
 import { countLaunch, createMoveStats, createMarks } from '../src/checks/recorders.js';
 import { commitFromScriptUrl, createHelperClient } from '../src/platform/helper.js';
+import { fatalText } from '../src/ui/fatal.js';
 
 function fakeStorage() {
   var data = {};
@@ -128,4 +129,29 @@ test('createHelperClient rejects with helper not reachable when fetch rejects', 
 test('createHelperClient rejects with the answer when the helper says no', async function () {
   var client = createHelperClient(function () { return reply(400, 'sha must be a full 40-character commit'); });
   await assert.rejects(client.load('x'), /400.*sha must be/);
+});
+
+test('fatalText says what failed, where, and the last log lines', function () {
+  var e = new Error('performance.now is not a function');
+  e.stack = 'TypeError: performance.now is not a function\n' +
+    '    at defaultClock (https://cdn.jsdelivr.net/gh/naweed-k/dflix-tv@abc/dist/app.js:1520:40)\n' +
+    '    at start (https://cdn.jsdelivr.net/gh/naweed-k/dflix-tv@abc/dist/app.js:1990:5)';
+  var lines = [];
+  for (var i = 1; i <= 12; i++) lines.push('line ' + i);
+  var text = fatalText(e, lines);
+  assert.match(text, /could not start/);
+  assert.match(text, /performance\.now is not a function/);
+  assert.match(text, /app\.js:1520:40/);
+  assert.match(text, /line 12/);
+  assert.match(text, /line 5\b/);
+  assert.ok(!/line 4\b/.test(text), 'only the last 8 log lines');
+});
+
+test('fatalText copes with things that are not Errors', function () {
+  ['boom', null, undefined, { message: 'odd' }].forEach(function (e) {
+    var text = fatalText(e, []);
+    assert.match(text, /could not start/);
+    assert.ok(!/undefined/.test(text), text);
+  });
+  assert.match(fatalText('boom', []), /boom/);
 });

@@ -1068,6 +1068,46 @@ function keyAction(keyCode) {
 return { KEY_ACTIONS: KEY_ACTIONS, keyAction: keyAction };
 })();
 
+// ---- src/ui/fatal.js ----
+__modules["src/ui/fatal.js"] = (function () {
+/* What the TV shows when the app fails before its first screen appears. The TV has no console,
+ * and the on-screen log lives on a screen that may never appear, so the error goes straight on
+ * screen, in big text. Inline styles, so it shows even if our CSS never loaded. Plain ES2017. */
+
+var KEEP_LINES = 8;
+
+/* The text to show: what failed, where (file:line:column from the stack), and the last log lines. */
+function fatalText(error, lines) {
+  var message = error && error.message ? error.message
+    : (error === null || error === undefined ? 'unknown error' : String(error));
+  var where = '';
+  var stack = error && typeof error.stack === 'string' ? error.stack : '';
+  var m = /([\w.-]+\.js:\d+:\d+)/.exec(stack);
+  if (m) where = '\nat ' + m[1];
+  var last = (lines || []).slice(-KEEP_LINES);
+  return 'DFLIX TV could not start.\n\n' + message + where +
+    (last.length ? '\n\nLast log lines:\n' + last.join('\n') : '');
+}
+
+function showFatal(container, error, lines) {
+  while (container.firstChild) container.removeChild(container.firstChild);
+  var box = document.createElement('pre');
+  box.style.cssText = 'position:absolute;left:5%;right:5%;top:6%;margin:0;color:#ff8a80;' +
+    'font:28px/1.4 Consolas,monospace;white-space:pre-wrap;word-break:break-word';
+  box.textContent = fatalText(error, lines);
+  container.appendChild(box);
+}
+
+/* "Starting DFLIX TV…", shown as soon as the app takes over the page. */
+function bootNote() {
+  var el = document.createElement('div');
+  el.style.cssText = 'position:absolute;left:5%;top:6%;color:#9a9ca6;font:32px Arial,sans-serif';
+  el.textContent = 'Starting DFLIX TV…';
+  return el;
+}
+return { fatalText: fatalText, showFatal: showFatal, bootNote: bootNote };
+})();
+
 // ---- src/ui/cards.js ----
 __modules["src/ui/cards.js"] = (function () {
 /* Cards and rows shared by the screens. ctx is the app context (see src/app.js). */
@@ -1958,7 +1998,8 @@ var CSS = __modules["src/ui/styles.js"].CSS;
 var createFocus = __modules["src/ui/focus.js"].createFocus;
 var createRouter = __modules["src/ui/router.js"].createRouter;
 var keyAction = __modules["src/ui/keys.js"].keyAction;
-var log = __modules["src/ui/log.js"].log; var keepLog = __modules["src/ui/log.js"].keepLog; var previousRun = __modules["src/ui/log.js"].previousRun;
+var log = __modules["src/ui/log.js"].log; var logLines = __modules["src/ui/log.js"].logLines; var keepLog = __modules["src/ui/log.js"].keepLog; var previousRun = __modules["src/ui/log.js"].previousRun;
+var showFatal = __modules["src/ui/fatal.js"].showFatal; var bootNote = __modules["src/ui/fatal.js"].bootNote;
 var homeScreen = __modules["src/screens/home.js"].homeScreen;
 var titleScreen = __modules["src/screens/title.js"].titleScreen; var episodeCode = __modules["src/screens/title.js"].episodeCode;
 var searchScreen = __modules["src/screens/search.js"].searchScreen;
@@ -2020,6 +2061,10 @@ function setUpChecks() {
 // moving there re-runs the loader on the new page (TizenBrew injects on every page load).
 var HOME_PATH = '/robots.txt';
 
+// Until the first screen is up, an error goes straight on screen (the log isn't visible yet).
+var started = false;
+var fatalBox = null;
+
 function start() {
   if (location.hostname === 'dflix.live' && location.pathname !== HOME_PATH) {
     location.replace(HOME_PATH);
@@ -2029,9 +2074,11 @@ function start() {
 
   window.addEventListener('error', function (e) {
     log('error: ' + e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+    if (!started && fatalBox) showFatal(fatalBox, e.error || e.message, logLines());
   });
   window.addEventListener('unhandledrejection', function (e) {
     log('unhandled: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+    if (!started && fatalBox) showFatal(fatalBox, e.reason, logLines());
   });
 
   // Take over the page: the text of robots.txt goes, our app comes in.
@@ -2044,7 +2091,23 @@ function start() {
   var toastEl = h('div.toast');
   document.body.appendChild(root);
   document.body.appendChild(toastEl);
+  var boot = bootNote();
+  root.appendChild(boot);
+  fatalBox = root;
 
+  try {
+    runApp(root, toastEl);
+    started = true;
+  } catch (e) {
+    log('start failed: ' + (e && e.message ? e.message : String(e)));
+    showFatal(root, e, logLines());
+    return;
+  }
+  if (boot.parentNode) boot.parentNode.removeChild(boot);
+}
+
+/* Everything after the page take-over. start() shows any error from here on screen. */
+function runApp(root, toastEl) {
   var checks = setUpChecks();
   var focus = createFocus();
   var router = createRouter(root, focus);

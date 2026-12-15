@@ -13,7 +13,8 @@ import { CSS } from './ui/styles.js';
 import { createFocus } from './ui/focus.js';
 import { createRouter } from './ui/router.js';
 import { keyAction } from './ui/keys.js';
-import { log, keepLog, previousRun } from './ui/log.js';
+import { log, logLines, keepLog, previousRun } from './ui/log.js';
+import { showFatal, bootNote } from './ui/fatal.js';
 import { homeScreen } from './screens/home.js';
 import { titleScreen, episodeCode } from './screens/title.js';
 import { searchScreen } from './screens/search.js';
@@ -75,6 +76,10 @@ function setUpChecks() {
 // moving there re-runs the loader on the new page (TizenBrew injects on every page load).
 var HOME_PATH = '/robots.txt';
 
+// Until the first screen is up, an error goes straight on screen (the log isn't visible yet).
+var started = false;
+var fatalBox = null;
+
 function start() {
   if (location.hostname === 'dflix.live' && location.pathname !== HOME_PATH) {
     location.replace(HOME_PATH);
@@ -84,9 +89,11 @@ function start() {
 
   window.addEventListener('error', function (e) {
     log('error: ' + e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+    if (!started && fatalBox) showFatal(fatalBox, e.error || e.message, logLines());
   });
   window.addEventListener('unhandledrejection', function (e) {
     log('unhandled: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+    if (!started && fatalBox) showFatal(fatalBox, e.reason, logLines());
   });
 
   // Take over the page: the text of robots.txt goes, our app comes in.
@@ -99,7 +106,23 @@ function start() {
   var toastEl = h('div.toast');
   document.body.appendChild(root);
   document.body.appendChild(toastEl);
+  var boot = bootNote();
+  root.appendChild(boot);
+  fatalBox = root;
 
+  try {
+    runApp(root, toastEl);
+    started = true;
+  } catch (e) {
+    log('start failed: ' + (e && e.message ? e.message : String(e)));
+    showFatal(root, e, logLines());
+    return;
+  }
+  if (boot.parentNode) boot.parentNode.removeChild(boot);
+}
+
+/* Everything after the page take-over. start() shows any error from here on screen. */
+function runApp(root, toastEl) {
   var checks = setUpChecks();
   var focus = createFocus();
   var router = createRouter(root, focus);
