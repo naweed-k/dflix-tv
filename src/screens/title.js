@@ -99,7 +99,7 @@ export function titleScreen(ctx, summary) {
   }
 
   function seasonBlock(data) {
-    var episodesRow = h('div.row-items', { data: { group: 'episodes', trap: 'x', scroll: 'x' } });
+    var episodesRow = h('div.row-items', { data: { group: 'episodes', trap: 'x', scroll: 'x', enter: 'first' } });
     var chips = [];
     var shown = null;
     function show(season, chip) {

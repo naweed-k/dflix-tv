@@ -1,7 +1,8 @@
-/* The focus engine's choice of where an arrow key goes (pickNext), on made-up layouts. */
+/* The focus engine's choice of where an arrow key goes (pickNext), on made-up layouts, and
+ * the engine itself (createFocus) on a small stand-in page. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickNext } from '../src/ui/focus.js';
+import { pickNext, createFocus } from '../src/ui/focus.js';
 
 function r(left, top, w, hgt) {
   return { left: left, top: top, right: left + w, bottom: top + hgt };
@@ -75,6 +76,23 @@ test('left/right go to the item on the same line, however far, not into the row 
   assert.ok(cards.indexOf(move(logBtn, 'down')) >= 0);
 });
 
+test('left/right never leave the line: with nothing on it, focus stays', function () {
+  // Home: Search in the top bar, the first row's first card below and to its left.
+  var search = { rect: r(250, 10, 120, 40), group: 'bar' };
+  var card = { rect: r(50, 100, 100, 150), group: 'row1' };
+  assert.equal(pickNext(from(search), [card], 'left'), -1);
+});
+
+test('up/down only reach items wholly above or below, not ones beside a tall item', function () {
+  // Search: a 3x3 keyboard on the left, a tall result card on the right, level with its top.
+  var keys = [];
+  for (var y = 0; y < 3; y++) for (var x = 0; x < 3; x++) keys.push({ rect: r(x * 50, 20 + y * 50, 45, 45), group: 'keys' });
+  var card = { rect: r(400, 0, 100, 150), group: 'results' };
+  assert.equal(pickNext(from(card), keys, 'up'), -1, 'nothing is above the top row of results');
+  var below = { rect: r(400, 200, 100, 150), group: 'results' };
+  assert.equal(pickNext(from(card), keys.concat([below]), 'down'), keys.length, 'down goes to the card below');
+});
+
 test('a grid: keyboard keys move by one in each direction', function () {
   var keys = [];
   for (var y = 0; y < 3; y++) for (var x = 0; x < 3; x++) keys.push({ rect: r(x * 50, y * 50, 45, 45), group: 'keys' });
@@ -93,4 +111,51 @@ test('a grid: keyboard keys move by one in each direction', function () {
 
 test('no candidates gives -1', function () {
   assert.equal(pickNext(from(row1[0]), [], 'down'), -1);
+});
+
+/* A stand-in for the few DOM features createFocus uses (no DOM in Node). */
+function node(parent, attrs, rect, focusable) {
+  var classes = {};
+  if (focusable) classes.focusable = true;
+  var n = {
+    nodeType: 1,
+    parentNode: parent || null,
+    kids: [],
+    classList: {
+      add: function (c) { classes[c] = true; },
+      remove: function (c) { delete classes[c]; },
+      contains: function (c) { return !!classes[c]; }
+    },
+    hasAttribute: function (a) { return !!attrs && a in attrs; },
+    getAttribute: function (a) { return attrs && a in attrs ? attrs[a] : null; },
+    getBoundingClientRect: function () {
+      var b = rect || r(0, 0, 0, 0);
+      return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.right - b.left, height: b.bottom - b.top };
+    },
+    contains: function (o) { for (var x = o; x; x = x.parentNode) if (x === n) return true; return false; },
+    querySelectorAll: function () {
+      var out = [];
+      (function walk(k) { k.kids.forEach(function (c) { if (c.classList.contains('focusable')) out.push(c); walk(c); }); })(n);
+      return out;
+    }
+  };
+  if (parent) parent.kids.push(n);
+  return n;
+}
+
+test('down from a season tab enters the episodes at episode 1, unless the row has a place', function () {
+  // Four season tabs above six episodes; the fourth tab sits over the fourth episode.
+  var root = node(null, {});
+  var tabsRow = node(root, { 'data-group': 'seasons', 'data-trap': 'x' });
+  var epsRow = node(root, { 'data-group': 'episodes', 'data-trap': 'x', 'data-enter': 'first' });
+  var tabs = [0, 1, 2, 3].map(function (i) { return node(tabsRow, null, r(i * 150, 0, 120, 40), true); });
+  var eps = [0, 1, 2, 3, 4, 5].map(function (i) { return node(epsRow, null, r(i * 150, 100, 140, 100), true); });
+  var focus = createFocus();
+  focus.setRoot(root);
+  focus.focus(tabs[3]);
+  assert.equal(focus.move('down'), eps[0], 'a fresh episodes row starts at episode 1');
+  focus.move('right');
+  focus.move('right');
+  focus.move('up');
+  assert.equal(focus.move('down'), eps[2], 'coming back to the same row returns to its place');
 });

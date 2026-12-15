@@ -2,10 +2,12 @@
  *
  * Every element with the "focusable" class can take focus. An arrow key moves to the nearest
  * focusable in that direction, measured on screen (pickNext, a pure function, tested in
- * test/focus.test.js). Two extras, set with attributes on a container:
+ * test/focus.test.js). Extras, set with attributes on a container:
  * - data-group: the container remembers its last focused item; coming back into the group
  *   returns there (so each row keeps its place);
- * - data-trap="x": left/right never leave the group (the end of a row is the end).
+ * - data-trap="x": left/right never leave the group (the end of a row is the end);
+ * - data-enter="first" (on a group): coming in with no remembered place starts at its first
+ *   item (Down from a season tab goes to episode 1).
  * Containers with data-scroll="x" or "y" are scrolled to keep the focused item in view.
  * Plain ES2017 (Chromium 76). */
 
@@ -25,28 +27,29 @@ function gap(a1, a2, b1, b2) {
  * rect is {left, top, right, bottom}. Returns the index of the best candidate, or -1.
  * Score: distance along the direction, plus three times the sideways gap (so items in line
  * win), plus a little of the sideways centre offset (to break ties).
- * Left/right first look only at items on the same line (overlapping vertically), however
- * far: Left from Log reaches Search across the screen instead of dropping into the row
- * below. Only when nothing is on the line does it take the best item elsewhere. Up/down
- * don't do this, so they never skip a row. */
+ * - Left/right only move along the line (items overlapping vertically), however far: Left
+ *   from Log reaches Search across the screen. With nothing on the line, focus stays.
+ * - Up/down only go to items wholly above or below (a quarter of the smaller height may
+ *   overlap, for the focused card's zoom): a small key beside a tall result card is not
+ *   "above" it. They may change column, so they never skip a row. */
 export function pickNext(from, cands, dir) {
   var f = from.rect;
   var horizontal = dir === 'left' || dir === 'right';
   var best = -1;
   var bestScore = Infinity;
-  var bestInLine = -1;
-  var bestInLineScore = Infinity;
   for (var i = 0; i < cands.length; i++) {
     var c = cands[i].rect;
     if (horizontal && from.trap === 'x' && cands[i].group !== from.group) continue;
+    var tol = Math.min(f.bottom - f.top, c.bottom - c.top) * 0.25;
     var ahead, along, side, offset;
     if (dir === 'right') { ahead = cx(c) > cx(f) + 1 && c.left >= f.left + 1; along = c.left - f.right; }
     else if (dir === 'left') { ahead = cx(c) < cx(f) - 1 && c.right <= f.right - 1; along = f.left - c.right; }
-    else if (dir === 'down') { ahead = cy(c) > cy(f) + 1 && c.top >= f.top + 1; along = c.top - f.bottom; }
-    else { ahead = cy(c) < cy(f) - 1 && c.bottom <= f.bottom - 1; along = f.top - c.bottom; }
+    else if (dir === 'down') { ahead = cy(c) > cy(f) + 1 && c.top >= f.bottom - tol; along = c.top - f.bottom; }
+    else { ahead = cy(c) < cy(f) - 1 && c.bottom <= f.top + tol; along = f.top - c.bottom; }
     if (!ahead) continue;
     if (horizontal) {
       side = gap(f.top, f.bottom, c.top, c.bottom);
+      if (side > 0) continue;
       offset = Math.abs(cy(c) - cy(f));
     } else {
       side = gap(f.left, f.right, c.left, c.right);
@@ -54,9 +57,8 @@ export function pickNext(from, cands, dir) {
     }
     var score = Math.max(0, along) + side * 3 + offset * 0.05;
     if (score < bestScore) { bestScore = score; best = i; }
-    if (horizontal && side === 0 && score < bestInLineScore) { bestInLineScore = score; bestInLine = i; }
   }
-  return bestInLine >= 0 ? bestInLine : best;
+  return best;
 }
 
 function closestAttr(el, attr, stop) {
@@ -148,12 +150,15 @@ export function createFocus() {
     var i = pickNext(from, cands, dir);
     if (i < 0) return null;
     var target = els[i];
-    // Entering another group: go back to where that group was left, if it is still there.
+    // Entering another group: go back to where that group was left, if it is still there;
+    // otherwise a data-enter="first" group starts at its first item.
     var group = cands[i].group;
-    if (group && group !== fromGroup && memory) {
-      var remembered = memory.get(group);
-      if (remembered && remembered !== target && group.contains(remembered) && list.indexOf(remembered) >= 0) {
+    if (group && group !== fromGroup) {
+      var remembered = memory ? memory.get(group) : null;
+      if (remembered && group.contains(remembered) && list.indexOf(remembered) >= 0) {
         target = remembered;
+      } else if (group.getAttribute('data-enter') === 'first') {
+        target = list.filter(function (el) { return group.contains(el); })[0] || target;
       }
     }
     return set(target);
