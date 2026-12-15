@@ -2,7 +2,8 @@
  * Unlike `npm test`, a skipped test counts as a failure here: tests skip when a fixture in
  * fixtures/ is missing, and on this PC every fixture should be present.
  * Known gaps are `todo` tests: listed, but they don't fail the run.
- * Not covered: the real dflix (npm run live-check) and anything that needs the TV.
+ * Not covered: the real dflix (npm run live-check), the PC test server against real dflix
+ * (npm run serve:tv), and anything that needs the TV.
  * When a phase adds tests, add its group below. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +17,9 @@ var GROUPS = [
   { name: 'Runs on the TV (ES2017, classic scripts)', files: ['test/jsScan.test.js', 'test/es2017.test.js'] },
   { name: 'Phase 0: platform (pinned loader)', files: ['test/loader.test.js'] },
   { name: 'Phase 1: data layer (client, page parser)', files: ['test/client.test.js', 'test/pageParser.test.js'] },
-  { name: 'Phase 2: navigation (bundle, focus, screens)', files: ['test/build.test.js', 'test/focus.test.js', 'test/screens.test.js'] }
+  { name: 'Phase 2: navigation (bundle, focus, screens)', files: ['test/build.test.js', 'test/focus.test.js', 'test/screens.test.js'] },
+  { name: 'Phase 2b: TV checks (MKV header, PC test server, helper, recorders)',
+    files: ['test/mkvTracks.test.js', 'test/tvtest.test.js', 'test/helper.test.js', 'test/checks.test.js'] }
 ];
 
 // Test files not in a group still run, under "Other", so nothing is silently left out.
