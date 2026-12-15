@@ -24,6 +24,7 @@
     "test": "node --test",
     "check": "node scripts/check.js",
     "serve": "node scripts/serve.js",
+    "serve:tv": "node scripts/serve.js --lan",
     "live-check": "node scripts/live-check.js"
   }
 }
