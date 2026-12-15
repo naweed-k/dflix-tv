@@ -125,6 +125,26 @@ export var CLASSIC_RULES = [
   [/(^|[;}\n])\s*(import|export)\b/, 'ES module import/export in a classic script']
 ];
 
+/* Rules for the TV helper (service.js, helper/), which runs on TizenBrew's Node: possibly
+ * v4.4.3, so ES5 syntax and only the built-ins Node 4 has. Checked against `code`. */
+export var ES5_RULES = [
+  [/\b(let|const)\b/, 'let or const'],
+  [/=>/, 'arrow function'],
+  [/`/, 'template string'],
+  [/\bclass\b/, 'class'],
+  [/\b(async|await)\b/, 'async or await'],
+  [/\.\.\./, 'spread or rest ...'],
+  [/\bfunction\b[^(]*\([^)]*[^=!<>]=(?!=)/, 'default parameter'],
+  [/\b(var|let|const)\s*[[{]/, 'destructuring'],
+  [/\bnew\s+URL\b|\bURLSearchParams\b/, 'URL or URLSearchParams (Node 7+)'],
+  [/\.(includes|padStart|padEnd)\(|Object\.(entries|values|getOwnPropertyDescriptors)\b/,
+    'a built-in newer than Node 4']
+];
+// Checked against `noComments`: require('node:x') needs Node 14.18+.
+export var ES5_STRING_RULES = [
+  [/require\(\s*['"]node:/, 'require with a node: prefix']
+];
+
 /* Finds class fields (ES2022), which plain patterns can't see: inside each class body,
  * with nested {...} removed, a member followed by `=` or `;` is a field, not a method. */
 function classFieldProblem(code) {
@@ -147,7 +167,8 @@ function classFieldProblem(code) {
   return null;
 }
 
-/* Scans one file. kind is 'module' (src/ until Phase 2 bundles it) or 'classic'.
+/* Scans one file. kind is 'module' (src/ until Phase 2 bundles it), 'classic', or 'es5' (the
+ * TV helper: a CommonJS script, so no import/export either).
  * Returns a list of problems: [{ what, line, text }]. */
 export function scan(src, kind) {
   var b = blankOut(src);
@@ -166,7 +187,11 @@ export function scan(src, kind) {
   apply(SYNTAX_RULES, b.code);
   apply(API_RULES, b.code);
   apply(URL_RULES, b.noComments);
-  if (kind === 'classic') apply(CLASSIC_RULES, b.code);
+  if (kind === 'classic' || kind === 'es5') apply(CLASSIC_RULES, b.code);
+  if (kind === 'es5') {
+    apply(ES5_RULES, b.code);
+    apply(ES5_STRING_RULES, b.noComments);
+  }
   var field = classFieldProblem(b.code);
   if (field) add(field.index, field.what);
   return problems;

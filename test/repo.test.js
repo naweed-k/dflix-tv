@@ -63,6 +63,15 @@ test('main and appEntry exist and are not gitignored (jsDelivr serves only commi
   });
 });
 
+test('package.json serviceFile and helperEntry exist and are not gitignored', function () {
+  assert.equal(pkg.serviceFile, 'service.js', 'serviceFile is the pinned helper stub');
+  assert.equal(typeof pkg.helperEntry, 'string', 'the stub needs helperEntry');
+  [pkg.serviceFile, pkg.helperEntry].forEach(function (f) {
+    assert.ok(fs.existsSync(path.join(ROOT, f)), f + ' does not exist');
+    assert.ok(!isIgnored(f), f + ' is gitignored, so the TV could never load it');
+  });
+});
+
 test('no git tags (jsDelivr may serve a tag instead of main)', function () {
   assert.deepEqual(lines(git(['tag', '--list']).stdout), []);
 });

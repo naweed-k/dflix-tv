@@ -9,6 +9,8 @@
   "websiteURL": "https://dflix.live/robots.txt",
   "main": "loader.js",
   "appEntry": "dist/app.js",
+  "serviceFile": "service.js",
+  "helperEntry": "helper/main.js",
   "keys": [
     "MediaPlayPause",
     "MediaPlay",

@@ -39,6 +39,41 @@ BANNED.forEach(function (c) {
   });
 });
 
+/* The TV helper (service.js, helper/) runs on TizenBrew's Node, possibly v4.4.3: ES5 only. */
+var ES5_BANNED = [
+  ['let a = 1;', 'let or const'],
+  ['const a = 1;', 'let or const'],
+  ['list.map((x) => x);', 'arrow function'],
+  ['var s = `a${b}`;', 'template string'],
+  ['class A {}', 'class'],
+  ['async function f() {}', 'async'],
+  ['f(...args);', 'spread'],
+  ['function f(a = 1) {}', 'default parameter'],
+  ['var { a } = b;', 'destructuring'],
+  ['var u = new URL(x);', 'URL'],
+  ['if (list.includes(x)) {}', 'newer than Node 4'],
+  ['var o = Object.entries(x);', 'newer than Node 4'],
+  ['module.exports = require(\'node:http\');', 'node: prefix']
+];
+
+ES5_BANNED.forEach(function (c) {
+  test('es5 mode catches ' + c[1] + ': ' + c[0], function () {
+    var found = whats(c[0], 'es5');
+    assert.ok(found.some(function (w) { return w.indexOf(c[1]) >= 0; }),
+      'expected "' + c[1] + '", got ' + JSON.stringify(found));
+  });
+});
+
+test('es5 mode passes plain ES5 and ignores the same words in strings and comments', function () {
+  var src = '// let const => class async\nvar a = \'let const => \\\'x\\\' class\';\n' +
+    'var http = require(\'http\');\nmodule.exports.handle = function (req, res) { return a > 1; };\n';
+  assert.deepEqual(whats(src, 'es5'), []);
+});
+
+test('es5 rules apply to es5 files only', function () {
+  assert.deepEqual(whats('const a = (x) => x;', 'module'), []);
+});
+
 test('import/export is banned in classic scripts only', function () {
   var src = 'import { a } from \'./a.js\';\nexport var b = 1;\n';
   assert.deepEqual(whats(src, 'module'), []);

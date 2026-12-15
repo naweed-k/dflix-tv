@@ -26,13 +26,17 @@ function jsFiles(dir) {
 
 /* Everything shipped to the TV, with how it is loaded:
  * - src/: ES modules for now (Phase 2 bundles them into one classic script);
- * - loader.js, phase0/, and package.json's appEntry: injected as classic scripts. */
+ * - loader.js, phase0/, and package.json's appEntry: injected as classic scripts;
+ * - service.js and helper/: the TV helper on TizenBrew's Node, ES5 (kind 'es5'). */
 var pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 var shipped = {};
 jsFiles(path.join(ROOT, 'src')).forEach(function (f) { shipped[f] = 'module'; });
 [path.join(ROOT, pkg.main), path.join(ROOT, pkg.appEntry)]
   .concat(jsFiles(path.join(ROOT, 'phase0')))
   .forEach(function (f) { shipped[f] = 'classic'; });
+// The TV helper runs on TizenBrew's Node (possibly v4.4.3): ES5 CommonJS.
+[path.join(ROOT, 'service.js')].concat(jsFiles(path.join(ROOT, 'helper')))
+  .forEach(function (f) { shipped[f] = 'es5'; });
 
 Object.keys(shipped).forEach(function (file) {
   var kind = shipped[file];
@@ -50,7 +54,7 @@ Object.keys(shipped).forEach(function (file) {
 
   test('valid syntax (' + kind + '): ' + name, function () {
     var code = fs.readFileSync(file, 'utf8');
-    if (kind === 'classic') {
+    if (kind === 'classic' || kind === 'es5') {
       // Compiles without running it.
       assert.doesNotThrow(function () { new vm.Script(code, { filename: name }); });
     } else {
